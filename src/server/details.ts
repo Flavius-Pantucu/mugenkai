@@ -42,7 +42,9 @@ const QUERY = `query ($id: Int) {
     id
     type
     format
+    status
     seasonYear
+    startDate { year }
     episodes
     title { english romaji }
     coverImage { large }
@@ -92,7 +94,10 @@ export async function getFranchiseSeasons(id: string): Promise<FranchiseSeason[]
   }
 
   try {
-    const visited = new Map<number, { id: number; title: string; year: number; episodes: number | null; cover?: string; format?: string }>();
+    const visited = new Map<
+      number,
+      { id: number; title: string; year: number; episodes: number | null; cover?: string; format?: string; status?: string | null }
+    >();
     let currentIds = [Number(id)];
 
     for (let hop = 0; hop < 5 && currentIds.length > 0; hop++) {
@@ -113,10 +118,11 @@ export async function getFranchiseSeasons(id: string): Promise<FranchiseSeason[]
         visited.set(curId, {
           id: m.id,
           title: m.title?.english || m.title?.romaji || `Season`,
-          year: m.seasonYear || 0,
+          year: m.seasonYear || m.startDate?.year || 0,
           episodes: m.episodes ?? null,
           cover: m.coverImage?.large,
           format: m.format,
+          status: m.status ?? null,
         });
 
         for (const edge of m.relations?.edges || []) {
@@ -134,8 +140,13 @@ export async function getFranchiseSeasons(id: string): Promise<FranchiseSeason[]
     const all = Array.from(visited.values());
     if (all.length === 0) return [];
 
-    all.sort((a, b) => (a.year || 0) - (b.year || 0) || a.id - b.id);
-    const seasons: FranchiseSeason[] = all.map((m, idx) => ({
+    // Drop NOT_YET_RELEASED future seasons (unless nothing in the franchise has aired yet).
+    const released = all.filter((m) => m.status !== "NOT_YET_RELEASED");
+    const list = released.length > 0 ? released : all;
+
+    // Sort undated/TBA entries last instead of treating year 0 as earlier than released seasons.
+    list.sort((a, b) => (a.year || Number.MAX_SAFE_INTEGER) - (b.year || Number.MAX_SAFE_INTEGER) || a.id - b.id);
+    const seasons: FranchiseSeason[] = list.map((m, idx) => ({
       id: String(m.id),
       number: idx + 1,
       title: m.title,
@@ -145,7 +156,8 @@ export async function getFranchiseSeasons(id: string): Promise<FranchiseSeason[]
       format: m.format,
     }));
 
-    // Cache for every season in this franchise
+    // Cache for every season in this franchise (and the requested id if it was an unreleased sequel).
+    franchiseCache.set(id, { seasons, timestamp: Date.now() });
     for (const s of seasons) {
       franchiseCache.set(s.id, { seasons, timestamp: Date.now() });
     }

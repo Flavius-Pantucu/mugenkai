@@ -18,6 +18,11 @@ export default async function Page({
   if (parent) redirect(`/anime/${parent}?season=${id}`);
   const [anime, catalog, details] = await Promise.all([getAnime(id), getCatalog(), getSeriesDetails(id)]);
   if (!anime) notFound();
+  // Live AniList fallback can resolve a sequel (or unreleased sequel) ID to its root series.
+  if (anime.id !== id) {
+    const hasSeason = anime.seasons.some((s) => s.id === id);
+    redirect(hasSeason ? `/anime/${anime.id}?season=${id}` : `/anime/${anime.id}`);
+  }
   const upcoming = await getUpcomingEpisodes(anime);
   const summary = catalog.anime.find((a) => a.id === id) ?? anime;
   return (
