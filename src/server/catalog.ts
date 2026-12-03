@@ -242,6 +242,53 @@ export async function getUpcomingEpisodes(anime: Anime): Promise<Episode[]> {
   }
 }
 
+const LIVE_ANIME_QUERY = `
+  query ($id: Int) {
+    Media(id: $id, type: ANIME) {
+      id
+      format
+      title { english romaji native }
+      description
+      coverImage { extraLarge large medium color }
+      bannerImage
+      status
+      averageScore
+      popularity
+      seasonYear
+      startDate { year }
+      episodes
+      duration
+      genres
+      trailer { site id }
+      studios(isMain: true) { nodes { name } }
+      nextAiringEpisode { episode }
+      relations { edges { relationType node { id format type } } }
+    }
+  }
+`;
+
+async function queryAniListAnimeMedia(id: number): Promise<any | null> {
+  const res = await fetch(ANILIST_GRAPHQL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query: LIVE_ANIME_QUERY, variables: { id } }),
+    next: { revalidate: 3600 },
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  return json.data?.Media ?? null;
+}
+
+const TV_FORMATS = new Set(["TV", "ONA"]);
+
+function pickRelationId(media: any, relType: "PREQUEL" | "SEQUEL"): number | null {
+  const edges: any[] = media?.relations?.edges ?? [];
+  const tvHit = edges.find((e) => e.relationType === relType && e.node?.type === "ANIME" && e.node?.format === "TV");
+  if (tvHit) return tvHit.node.id;
+  const onaHit = edges.find((e) => e.relationType === relType && e.node?.type === "ANIME" && TV_FORMATS.has(e.node?.format));
+  return onaHit ? onaHit.node.id : null;
+}
+
 async function fetchLiveAniListAnime(id: string): Promise<Anime | null> {
   const numId = Number(id);
   if (!numId || isNaN(numId)) return null;
@@ -252,93 +299,100 @@ async function fetchLiveAniListAnime(id: string): Promise<Anime | null> {
   }
 
   try {
-    const res = await fetch(ANILIST_GRAPHQL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        query: `
-          query ($id: Int) {
-            Media(id: $id, type: ANIME) {
-              id
-              title { english romaji native }
-              description
-              coverImage { extraLarge large medium color }
-              bannerImage
-              status
-              averageScore
-              popularity
-              seasonYear
-              startDate { year }
-              episodes
-              duration
-              genres
-              trailer { site id }
-              studios(isMain: true) { nodes { name } }
-              nextAiringEpisode { episode }
-            }
-          }
-        `,
-        variables: { id: numId },
-      }),
-      next: { revalidate: 3600 },
+    const initial = await queryAniListAnimeMedia(numId);
+    if (!initial) return null;
+
+    const byId = new Map<number, any>([[initial.id, initial]]);
+
+    // Walk backward along PREQUEL edges to find Season 1 root (cycle-safe, max 10 hops).
+    let root = initial;
+    for (let hop = 0; hop < 10 && TV_FORMATS.has(root.format ?? "TV"); hop++) {
+      const prevId = pickRelationId(root, "PREQUEL");
+      if (!prevId || byId.has(prevId)) break;
+      const prev = await queryAniListAnimeMedia(prevId);
+      if (!prev) break;
+      byId.set(prev.id, prev);
+      root = prev;
+    }
+
+    // Walk forward along SEQUEL edges to build the full released/airing season chain.
+    const rawChain: any[] = [root];
+    let cur = root;
+    for (let hop = 0; hop < 15 && TV_FORMATS.has(cur.format ?? "TV"); hop++) {
+      const nextId = pickRelationId(cur, "SEQUEL");
+      if (!nextId || byId.has(nextId) && rawChain.some((x) => x.id === nextId)) break;
+      const next = byId.get(nextId) ?? (await queryAniListAnimeMedia(nextId));
+      if (!next) break;
+      byId.set(next.id, next);
+      rawChain.push(next);
+      cur = next;
+    }
+
+    // Drop NOT_YET_RELEASED future seasons (unless the entire franchise hasn't aired yet).
+    const releasedChain = rawChain.filter((s) => s.status !== "NOT_YET_RELEASED");
+    const chain = releasedChain.length > 0 ? releasedChain : [root];
+
+    const title = root.title?.english || root.title?.romaji || `Anime ${root.id}`;
+    const nativeTitle = root.title?.romaji || root.title?.native || title;
+    const year = root.seasonYear || root.startDate?.year || new Date().getFullYear();
+    const coverImage = root.coverImage?.extraLarge || root.coverImage?.large || root.coverImage?.medium || "";
+    const bannerImage = root.bannerImage || coverImage;
+    const duration = root.duration || 24;
+
+    const seasons = chain.map((s, idx) => {
+      const sCover = s.coverImage?.extraLarge || s.coverImage?.large || coverImage;
+      const sBanner = s.bannerImage || bannerImage || sCover;
+      return {
+        id: String(s.id),
+        number: idx + 1,
+        title: s.title?.english || s.title?.romaji || `Season ${idx + 1}`,
+        year: s.seasonYear || s.startDate?.year || year,
+        episodeCount: airedEpisodes(s),
+        coverImage: sCover,
+        bannerImage: sBanner,
+      };
     });
 
-    if (!res.ok) return null;
-    const json = await res.json();
-    const m = json.data?.Media;
-    if (!m) return null;
-
-    const title = m.title?.english || m.title?.romaji || `Anime ${m.id}`;
-    const nativeTitle = m.title?.romaji || m.title?.native || title;
-    const year = m.seasonYear || m.startDate?.year || new Date().getFullYear();
-    const epCount = airedEpisodes(m);
-    const coverImage = m.coverImage?.extraLarge || m.coverImage?.large || m.coverImage?.medium || "";
-    const bannerImage = m.bannerImage || coverImage;
-    const duration = m.duration || 24;
-
-    const anime: Anime = {
-      id: String(m.id),
-      title,
-      nativeTitle,
-      description: cleanDescription(m.description),
-      coverImage,
-      bannerImage,
-      color: m.coverImage?.color || null,
-      status: toStatus(m.status),
-      rating: m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : 7.5,
-      popularity: m.popularity || 0,
-      year,
-      genres: m.genres || [],
-      studio: m.studios?.nodes?.[0]?.name || "Unknown",
-      episodeCount: epCount,
-      episodeDuration: duration,
-      trailerYoutubeId: m.trailer?.site === "youtube" ? m.trailer.id : null,
-      seasons: [
-        {
-          id: String(m.id),
-          number: 1,
-          title,
-          year,
-          episodeCount: epCount,
-          coverImage,
-          bannerImage,
-        },
-      ],
-      links: [],
-      episodes: Array.from({ length: epCount }, (_, i) => ({
-        id: `${m.id}-s1-e${i + 1}`,
-        animeId: String(m.id),
-        seasonNumber: 1,
+    const episodes: Episode[] = seasons.flatMap((se, idx) => {
+      const s = chain[idx];
+      const sDuration = s.duration || duration;
+      return Array.from({ length: se.episodeCount }, (_, i) => ({
+        id: `${root.id}-s${se.number}-e${i + 1}`,
+        animeId: String(root.id),
+        seasonNumber: se.number,
         episodeNumber: i + 1,
         title: `Episode ${i + 1}`,
         videoUrl: "",
-        duration,
-        thumbnail: bannerImage,
+        duration: sDuration,
+        thumbnail: se.bannerImage,
         links: [],
-      })),
+      }));
+    });
+
+    const anime: Anime = {
+      id: String(root.id),
+      title,
+      nativeTitle,
+      description: cleanDescription(root.description),
+      coverImage,
+      bannerImage,
+      color: root.coverImage?.color || null,
+      status: chain.some((s) => toStatus(s.status) === "ONGOING") ? "ONGOING" : "COMPLETED",
+      rating: root.averageScore ? Number((root.averageScore / 10).toFixed(1)) : 7.5,
+      popularity: root.popularity || 0,
+      year,
+      genres: root.genres || [],
+      studio: root.studios?.nodes?.[0]?.name || "Unknown",
+      episodeCount: seasons.reduce((sum, s) => sum + s.episodeCount, 0),
+      episodeDuration: duration,
+      trailerYoutubeId: root.trailer?.site === "youtube" ? root.trailer.id : null,
+      seasons,
+      links: [],
+      episodes,
     };
 
     liveAnimeCache.set(id, { anime, timestamp: Date.now() });
+    liveAnimeCache.set(String(root.id), { anime, timestamp: Date.now() });
     return anime;
   } catch (err) {
     console.error(`[fetchLiveAniListAnime] Error for ${id}:`, err);
