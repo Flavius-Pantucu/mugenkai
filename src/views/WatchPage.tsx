@@ -80,15 +80,32 @@ export function WatchPage({
 }) {
   const router = useRouter();
   const progress = useProgress();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, updateProfile } = useAuth();
 
   const [server, setServer] = useState<ServerId>("yuri");
   // What the player reports it is actually playing; it can switch servers on its own (menu or failover).
   const [playing, setPlaying] = useState<ServerId | null>(null);
   const [reloads, setReloads] = useState(0);
   const { audio: localAudio, autoSkip, autoNext } = prefsStore.useValue();
-  // Initial language only; switching happens inside the player's Language menu.
-  const audio = user ? user.preferredAudio : localAudio;
+  const preferredAudio = user ? user.preferredAudio : localAudio;
+  // The language in the iframe URL, fixed per episode: a choice made in the player's Language menu
+  // is saved as the preference (used from the next episode on) without reloading the current stream.
+  const [urlAudio, setUrlAudio] = useState<{ episodeId: string; audio: "sub" | "dub" } | null>(null);
+  const audio = urlAudio?.episodeId === episodeId ? urlAudio.audio : null;
+  useEffect(() => {
+    if (authLoading) return;
+    setUrlAudio((prev) => (prev?.episodeId === episodeId ? prev : { episodeId, audio: preferredAudio }));
+  }, [authLoading, episodeId, preferredAudio]);
+
+  const saveAudio = useRef<(a: "sub" | "dub") => void>(() => {});
+  saveAudio.current = (a) => {
+    if (a === preferredAudio) return;
+    setPref({ audio: a });
+    if (user) {
+      const { username, email, bio, matureContent, notifications, avatarUrl } = user;
+      updateProfile({ username, email, bio, matureContent, notifications, avatarUrl, preferredAudio: a }).catch(() => {});
+    }
+  };
   const searchParams = useSearchParams();
   // Where playback starts: a shared ?t= link, else where this episode was left. Resolved after
   // hydration (saved progress isn't known on the server), and only once per episode: changing the
@@ -176,7 +193,7 @@ export function WatchPage({
 
   // Embedded through the local AniFlow embed route
   const streamUrl =
-    !authLoading && season && startAt !== null
+    audio && season && startAt !== null
       ? `/embed/ani/${season.id}/${episode.episodeNumber}/${audio}?server=${server}&autoskipIntro=${autoSkip ? 1 : 0}&autoskipOutro=${autoSkip ? 1 : 0}&startAt=${startAt}`
       : null;
 
@@ -226,6 +243,9 @@ export function WatchPage({
       if (msg.name === "PLAYER_EVENT" && (msg.data?.type === "ready" || msg.data?.type === "source_change")) {
         const reported = SERVERS.find((s) => s.id === msg.data.server);
         if (reported) setPlaying(reported.id);
+        if (msg.data.type === "source_change" && (msg.data.audio === "sub" || msg.data.audio === "dub")) {
+          saveAudio.current(msg.data.audio);
+        }
         return;
       }
 
@@ -349,15 +369,17 @@ export function WatchPage({
               {/* Controls & Server Switcher (AFTER the player) */}
               <div className="space-y-3 pt-1">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {/* Server selector pills */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  {/* Server selector: shows only the active server, expands on hover / focus */}
+                  <div
+                    tabIndex={-1}
+                    className="group/servers flex items-center rounded-full bg-black/30 p-1 ring-1 ring-white/10 transition-colors hover:ring-white/20 focus-within:ring-white/20"
+                  >
+                    <span className="inline-flex items-center gap-1 pl-1.5 pr-1 text-zinc-400" title="Switch servers if a title is missing or buffering">
                       <Server className="size-3.5" />
-                      Server:
                     </span>
                     {SERVERS.map((s) => {
                       const isSelected = (playing ?? server) === s.id;
-                      const isDubDisabled = audio === "dub" && s.id === "zuri";
+                      const isDubDisabled = preferredAudio === "dub" && s.id === "zuri";
                       return (
                         <button
                           key={s.id}
@@ -366,17 +388,18 @@ export function WatchPage({
                           onClick={() => {
                             if (isSelected) return;
                             setPlaying(null);
+                            setUrlAudio({ episodeId, audio: preferredAudio });
                             // Same URL as before (player had switched away on its own): force a reload.
                             if (s.id === server) setReloads((n) => n + 1);
                             else setServer(s.id);
                           }}
                           title={s.tip}
                           className={cn(
-                            "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                            "overflow-hidden whitespace-nowrap rounded-full text-xs font-medium transition-all duration-300 ease-out cursor-pointer",
                             isSelected
-                              ? "bg-lagoon-500/25 text-lagoon-200 ring-1 ring-lagoon-400/50 shadow-sm"
-                              : "bg-black/30 text-zinc-400 hover:bg-white/5 hover:text-zinc-200 ring-1 ring-white/5",
-                            isDubDisabled && "opacity-40 cursor-not-allowed",
+                              ? "max-w-24 px-3 py-1 bg-lagoon-500/25 text-lagoon-200"
+                              : "max-w-0 px-0 py-1 opacity-0 text-zinc-400 hover:text-white hover:bg-white/5 group-hover/servers:max-w-24 group-hover/servers:px-3 group-hover/servers:opacity-100 group-focus-within/servers:max-w-24 group-focus-within/servers:px-3 group-focus-within/servers:opacity-100",
+                            isDubDisabled && "cursor-not-allowed group-hover/servers:opacity-40 group-focus-within/servers:opacity-40",
                           )}
                         >
                           {s.label}
@@ -385,48 +408,36 @@ export function WatchPage({
                     })}
                   </div>
 
-                  {/* Auto-Skip & Auto-Next */}
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setPref({ autoSkip: !autoSkip })}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors ring-1 ring-white/10 cursor-pointer",
-                        autoSkip
-                          ? "bg-primary/15 text-primary ring-primary/30"
-                          : "bg-black/40 text-zinc-400 hover:text-white",
-                      )}
-                      title="Automatically skip intro/outro themes"
-                    >
-                      <Sparkles className="size-3.5" />
-                      Auto-Skip: {autoSkip ? "ON" : "OFF"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setPref({ autoNext: !autoNext })}
-                      aria-pressed={autoNext}
-                      className={cn(
-                        "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ring-1 cursor-pointer",
-                        autoNext
-                          ? "bg-lagoon-500/20 text-lagoon-200 ring-lagoon-400/50 shadow-sm shadow-lagoon-500/10"
-                          : "bg-black/40 text-zinc-400 ring-white/10 hover:text-white",
-                      )}
-                      title="Automatically play the next episode when this one ends"
-                    >
-                      <span className={cn("size-2 rounded-full", autoNext ? "bg-lagoon-400" : "bg-zinc-500")} />
-                      <SkipForward className="size-3.5" />
-                      Auto-Play Next: {autoNext ? "ON" : "OFF"}
-                    </button>
-
+                  {/* Auto-Skip, Auto-Next, Share */}
+                  <div className="flex items-center gap-1 rounded-full bg-black/30 p-1 ring-1 ring-white/10 text-xs">
+                    {[
+                      { on: autoSkip, toggle: () => setPref({ autoSkip: !autoSkip }), icon: Sparkles, label: "Auto-skip", tip: "Automatically skip intro/outro themes" },
+                      { on: autoNext, toggle: () => setPref({ autoNext: !autoNext }), icon: SkipForward, label: "Autoplay", tip: "Automatically play the next episode when this one ends" },
+                    ].map(({ on, toggle, icon: Icon, label, tip }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={toggle}
+                        aria-pressed={on}
+                        title={tip}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors cursor-pointer",
+                          on ? "bg-lagoon-500/20 text-lagoon-200" : "text-zinc-500 hover:text-zinc-200",
+                        )}
+                      >
+                        <Icon className="size-3.5" />
+                        {label}
+                      </button>
+                    ))}
+                    <span className="mx-0.5 h-4 w-px bg-white/10" />
                     <button
                       type="button"
                       onClick={share}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 px-2.5 py-1.5 font-medium text-zinc-400 ring-1 ring-white/10 transition-colors hover:text-white cursor-pointer"
+                      aria-label="Share"
                       title="Share a link that starts at the current moment"
+                      className="inline-flex size-7 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/5 hover:text-white cursor-pointer"
                     >
                       <Share2 className="size-3.5" />
-                      Share
                     </button>
                   </div>
                 </div>

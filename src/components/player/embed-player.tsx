@@ -249,6 +249,8 @@ export function EmbedPlayer({
 
   // Settings Menu
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  // Which control bar button opened the card, so only that button lights up.
+  const [menuOrigin, setMenuOrigin] = useState<"settings" | "subtitles" | "language">("settings");
   const [settingsSubMenu, setSettingsSubMenu] = useState<
     "main" | "server" | "server-sub" | "server-dub" | "language" | "subtitles" | "subtitle-style" | "quality" | "speed" | "boost" | "autoskip"
   >("main");
@@ -2014,9 +2016,10 @@ export function EmbedPlayer({
 
   // Opens the settings card straight at a sub-menu; a second click on the same button closes it.
   const toggleMenuAt = (sub: "subtitles" | "language") => {
-    if (showSettingsMenu && settingsSubMenu === sub) {
+    if (showSettingsMenu && menuOrigin === sub) {
       setShowSettingsMenu(false);
     } else {
+      setMenuOrigin(sub);
       setSettingsSubMenu(sub);
       setShowSettingsMenu(true);
     }
@@ -2944,7 +2947,7 @@ export function EmbedPlayer({
               <Captions
                 className={cn(
                   "w-4 h-4 shrink-0 transition-all duration-200",
-                  activeSubtitleTrack !== null
+                  showSettingsMenu && menuOrigin === "subtitles"
                     ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.95)]"
                     : "text-zinc-400 group-hover/btn:text-white group-hover/btn:drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
                 )}
@@ -2964,7 +2967,7 @@ export function EmbedPlayer({
               <Languages
                 className={cn(
                   "w-4 h-4 shrink-0 transition-all duration-200",
-                  showSettingsMenu && settingsSubMenu === "language"
+                  showSettingsMenu && menuOrigin === "language"
                     ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.95)]"
                     : "text-zinc-400 group-hover/btn:text-white group-hover/btn:drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
                 )}
@@ -2976,13 +2979,13 @@ export function EmbedPlayer({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setShowSettingsMenu((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    setSettingsSubMenu("main");
-                  }
-                  return next;
-                });
+                if (showSettingsMenu && menuOrigin === "settings") {
+                  setShowSettingsMenu(false);
+                } else {
+                  setMenuOrigin("settings");
+                  setSettingsSubMenu("main");
+                  setShowSettingsMenu(true);
+                }
               }}
               className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-full inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation group/btn shrink-0"
               title="Settings"
@@ -2990,7 +2993,7 @@ export function EmbedPlayer({
               <Settings
                 className={cn(
                   "w-4 h-4 shrink-0 transition-all duration-300",
-                  showSettingsMenu
+                  showSettingsMenu && menuOrigin === "settings"
                     ? "text-white rotate-45 drop-shadow-[0_0_8px_rgba(255,255,255,0.95)]"
                     : "text-zinc-400 group-hover/btn:text-white group-hover/btn:drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
                 )}
