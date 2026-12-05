@@ -26,6 +26,7 @@ export function EmbedPageClient({
   const startAtRaw = searchParams.get("startAt") || searchParams.get("progress") || "0";
   const startAt = parseFloat(startAtRaw) || 0;
   const parentHost = searchParams.get("parentHost") || null;
+  const originCountry = searchParams.get("origin") || "JP";
 
   // autoskipIntro / skipIntro: 1 on (default), 0 off
   const introParam = searchParams.get("autoskipIntro") ?? searchParams.get("skipIntro");
@@ -73,6 +74,7 @@ export function EmbedPageClient({
         autoskipIntro={autoskipIntro}
         autoskipOutro={autoskipOutro}
         parentHost={parentHost}
+        originCountry={originCountry}
       />
     </main>
   );

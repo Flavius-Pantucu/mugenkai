@@ -11,6 +11,7 @@ const MEDIA_FIELDS = `
   id idMal format status episodes chapters volumes duration averageScore popularity
   seasonYear startDate { year }
   title { english romaji }
+  countryOfOrigin
   description(asHtml: false)
   coverImage { extraLarge color }
   bannerImage
@@ -45,6 +46,7 @@ interface Media {
   seasonYear: number | null;
   startDate: { year: number | null };
   title: { english: string | null; romaji: string };
+  countryOfOrigin: string | null;
   description: string | null;
   coverImage: { extraLarge: string; color: string | null };
   bannerImage: string | null;
@@ -155,6 +157,7 @@ async function writeAnime(chain: Media[], full: boolean) {
     studio: root.studios.nodes[0]?.name ?? "Unknown",
     episodeDuration: root.duration ?? 24,
     trailerYoutubeId: root.trailer?.site === "youtube" ? root.trailer.id : null,
+    countryOfOrigin: root.countryOfOrigin,
   };
   const counts = chain.map(airedEpisodes);
   const streaming = assignStreamingEpisodes(chain.map((s, i) => ({ episodeCount: counts[i], streamingEpisodes: s.streamingEpisodes })));

@@ -40,6 +40,8 @@ export const CatalogAnimeSchema = z.object({
   episodeCount: z.number().int().positive(), // across all seasons
   episodeDuration: z.number().int().positive(),
   trailerYoutubeId: z.string().nullable(),
+  /** AniList country code (JP, CN, KR, TW); absent in the bundled catalog, which is Japanese. */
+  countryOfOrigin: z.string().nullish(),
   seasons: z.array(AnimeSeasonSchema).min(1),
 });
 

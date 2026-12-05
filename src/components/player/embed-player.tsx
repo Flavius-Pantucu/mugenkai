@@ -129,7 +129,11 @@ export interface EmbedPlayerProps {
   autoskipOutro?: boolean;
   parentHost?: string | null;
   title?: string;
+  /** AniList countryOfOrigin, names the original-audio (sub) option. */
+  originCountry?: string;
 }
+
+const ORIGIN_LANGUAGE: Record<string, string> = { JP: "Japanese", CN: "Chinese", TW: "Chinese", KR: "Korean" };
 
 export function EmbedPlayer({
   anilistId,
@@ -142,7 +146,9 @@ export function EmbedPlayer({
   autoskipOutro = true,
   parentHost,
   title: initialTitle,
+  originCountry = "JP",
 }: EmbedPlayerProps) {
+  const subLabel = `${ORIGIN_LANGUAGE[originCountry] ?? "Original"} (Sub)`;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -1685,7 +1691,7 @@ export function EmbedPlayer({
   const activeLanguageLabel = (() => {
     const found = hlsAudioTracks.length > 1 && hlsAudioTracks.find((t) => t.index === selectedAudioTrack);
     if (found) return found.name;
-    return selectedType === "dub" ? "English (Dub)" : "Japanese (Sub)";
+    return selectedType === "dub" ? "English (Dub)" : subLabel;
   })();
 
   const getSourceProvider = useCallback((src: VideoSourceData) => {
@@ -2009,8 +2015,12 @@ export function EmbedPlayer({
   const handleSelectLanguage = (type: "sub" | "dub") => {
     if (type === selectedType) return;
     const target = (type === "dub" ? nativeDubSources : nativeSubSources)[0];
-    if (target) handleSelectSource(target);
-    else setSelectedType(type);
+    if (target) {
+      handleSelectSource(target); // reports source_change with the new audio
+    } else {
+      setSelectedType(type);
+      postToParent("PLAYER_EVENT", { type: "source_change", server, audio: type });
+    }
     setShowSettingsMenu(false);
   };
 
@@ -3682,7 +3692,7 @@ export function EmbedPlayer({
 
                 <div className="space-y-0.5 max-h-52 overflow-y-auto pr-1.5 player-menu-scrollbar">
                   {([
-                    { type: "sub", label: "Japanese (Sub)", count: nativeSubSources.length },
+                    { type: "sub", label: subLabel, count: nativeSubSources.length },
                     { type: "dub", label: "English (Dub)", count: nativeDubSources.length },
                   ] as const).map((opt) =>
                     selectedType === opt.type ? (

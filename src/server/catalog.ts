@@ -77,6 +77,7 @@ const dbCatalog = unstable_cache(
           episodeCount: r.seasons.reduce((n, s) => n + s.episodeCount, 0),
           episodeDuration: r.episodeDuration ?? 24,
           trailerYoutubeId: r.trailerYoutubeId,
+          countryOfOrigin: r.countryOfOrigin,
           seasons: r.seasons.map((s) => ({
             id: s.id,
             number: s.number,
@@ -293,6 +294,7 @@ const LIVE_ANIME_QUERY = `
       genres
       trailer { site id }
       studios(isMain: true) { nodes { name } }
+      countryOfOrigin
       nextAiringEpisode { episode }
       relations { edges { relationType node { id format type } } }
     }
@@ -418,6 +420,7 @@ async function fetchLiveAniListAnime(id: string): Promise<Anime | null> {
       episodeCount: seasons.reduce((sum, s) => sum + s.episodeCount, 0),
       episodeDuration: duration,
       trailerYoutubeId: root.trailer?.site === "youtube" ? root.trailer.id : null,
+      countryOfOrigin: root.countryOfOrigin ?? null,
       seasons,
       links: [],
       episodes,

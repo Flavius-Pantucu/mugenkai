@@ -110,6 +110,8 @@ model Series {
   studio           String?
   episodeDuration  Int?
   trailerYoutubeId String?
+  /// AniList countryOfOrigin (JP, CN, KR, TW): the language of the original (sub) audio.
+  countryOfOrigin  String?
   // manga
   author           String?
   volumeCount      Int?

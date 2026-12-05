@@ -62,6 +62,12 @@ type ServerId = (typeof SERVERS)[number]["id"];
 const PrefsSchema = z.object({ audio: z.enum(["sub", "dub"]), autoSkip: z.boolean(), autoNext: z.boolean() });
 const prefsStore = createLocalStore("mugenkai:watch-prefs", PrefsSchema, { audio: "sub", autoSkip: true, autoNext: true });
 const setPref = (p: Partial<z.infer<typeof PrefsSchema>>) => prefsStore.write((cur) => ({ ...cur, ...p }));
+// Sub/Dub picked in the player, per anime id; overrides the profile / device default for that show.
+const animeAudioStore = createLocalStore(
+  "mugenkai:anime-audio",
+  z.record(z.string(), z.enum(["sub", "dub"])),
+  {} as Record<string, "sub" | "dub">,
+);
 const AUTO_NEXT_SECONDS = 8;
 
 /**
@@ -80,7 +86,7 @@ export function WatchPage({
 }) {
   const router = useRouter();
   const progress = useProgress();
-  const { user, isLoading: authLoading, updateProfile } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
 
   const [server, setServer] = useState<ServerId>("yuri");
   // What the player reports it is actually playing; it can switch servers on its own (menu or failover).
@@ -98,9 +104,10 @@ export function WatchPage({
     return () => document.removeEventListener("pointerdown", close);
   }, [serversOpen]);
   const { audio: localAudio, autoSkip, autoNext } = prefsStore.useValue();
-  const preferredAudio = user ? user.preferredAudio : localAudio;
+  const animeAudio = animeAudioStore.useValue()[anime.id];
+  const preferredAudio = animeAudio ?? (user ? user.preferredAudio : localAudio);
   // The language in the iframe URL, fixed per episode: a choice made in the player's Language menu
-  // is saved as the preference (used from the next episode on) without reloading the current stream.
+  // is saved for this anime (used from the next episode on) without reloading the current stream.
   const [urlAudio, setUrlAudio] = useState<{ episodeId: string; audio: "sub" | "dub" } | null>(null);
   const audio = urlAudio?.episodeId === episodeId ? urlAudio.audio : null;
   useEffect(() => {
@@ -110,12 +117,7 @@ export function WatchPage({
 
   const saveAudio = useRef<(a: "sub" | "dub") => void>(() => {});
   saveAudio.current = (a) => {
-    if (a === preferredAudio) return;
-    setPref({ audio: a });
-    if (user) {
-      const { username, email, bio, matureContent, notifications, avatarUrl } = user;
-      updateProfile({ username, email, bio, matureContent, notifications, avatarUrl, preferredAudio: a }).catch(() => {});
-    }
+    if (a !== preferredAudio) animeAudioStore.write((cur) => ({ ...cur, [anime.id]: a }));
   };
   const searchParams = useSearchParams();
   // Where playback starts: a shared ?t= link, else where this episode was left. Resolved after
@@ -205,7 +207,7 @@ export function WatchPage({
   // Embedded through the local AniFlow embed route
   const streamUrl =
     audio && season && startAt !== null
-      ? `/embed/ani/${season.id}/${episode.episodeNumber}/${audio}?server=${server}&autoskipIntro=${autoSkip ? 1 : 0}&autoskipOutro=${autoSkip ? 1 : 0}&startAt=${startAt}`
+      ? `/embed/ani/${season.id}/${episode.episodeNumber}/${audio}?server=${server}&autoskipIntro=${autoSkip ? 1 : 0}&autoskipOutro=${autoSkip ? 1 : 0}&startAt=${startAt}&origin=${anime.countryOfOrigin ?? "JP"}`
       : null;
 
   const share = async () => {
