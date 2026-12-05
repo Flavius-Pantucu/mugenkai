@@ -14,7 +14,8 @@ interface AuthContextType {
   backend: boolean;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
-  logout: () => Promise<void>;
+  /** everywhere = true also signs out every other device on the account. */
+  logout: (everywhere?: boolean) => Promise<void>;
   updateProfile: (input: ProfileSettingsInput) => Promise<void>;
 }
 
@@ -96,9 +97,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [signIn],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (everywhere?: unknown) => {
     if (backend) {
-      await api("/api/auth/logout", { body: {} }).catch(() => {});
+      // Strict check: menu handlers pass their event object as the first argument.
+      await api("/api/auth/logout", { body: everywhere === true ? { all: true } : {} }).catch(() => {});
       setRemote(false);
       clearLocalProgress(); // the next person on this device shouldn't see this account's history
       clearLocalList();

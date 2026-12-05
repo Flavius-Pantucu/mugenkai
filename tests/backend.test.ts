@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { episodeId, parseChapterId, parseEpisodeId, similarTo } from "../src/data/series.ts";
 import { hashPassword, verifyPassword } from "../src/server/password.ts";
+import { parseJsLiteral } from "../src/lib/js-literal.ts";
+import { isSafePublicUrl, safeMediaType } from "../src/shared/validators.ts";
 import { airedEpisodes, assignStreamingEpisodes, dropBulkDates, cleanDescription, parseChapterNumber, parseStreamingTitle, pickChapters, type MdChapter } from "../src/server/sync/parse.ts";
 
 test("AniList streaming titles map to episode number and title", () => {
@@ -112,4 +114,46 @@ test("bulk-uploaded chapter dates are dropped, real ones kept", () => {
     { n: 386, releasedAt: null },
   ]);
   assert.deepEqual(out.map((c) => c.releasedAt), [null, null, null, "2026-06-25T15:46:45.598Z", null]);
+});
+
+test("scraped JS literals parse without executing code", () => {
+  assert.deepEqual(parseJsLiteral(`[{type:"data",data:{obfuscated_crypto_data:{a:[1,-2.5e1,'x\\'y']},seed:"s\\u003C"},uses:void 0},null]`), [
+    { type: "data", data: { obfuscated_crypto_data: { a: [1, -25, "x'y"] }, seed: "s<" }, uses: undefined },
+    null,
+  ]);
+  for (const evil of [`[process.exit()]`, `[(()=>1)()]`, `[\`tpl\`]`, `{a:1} ; fetch("x")`, `[require("fs")]`]) {
+    assert.throws(() => parseJsLiteral(evil), SyntaxError, evil);
+  }
+});
+
+test("SSRF guard blocks private, metadata and bracketed IPv6 hosts in production", () => {
+  const prev = process.env.NODE_ENV;
+  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+  try {
+    for (const url of [
+      "http://127.0.0.1/",
+      "http://2130706433/", // decimal 127.0.0.1
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.1.2.3/",
+      "http://[::1]/",
+      "http://[fd00::1]/",
+      "http://[::ffff:169.254.169.254]/",
+      "http://[::ffff:127.0.0.1]/",
+      "http://localhost:3000/",
+      "file:///etc/passwd",
+    ]) assert.equal(isSafePublicUrl(url), false, url);
+    assert.equal(isSafePublicUrl("https://cdn.example.com/a.m3u8"), true);
+    assert.equal(isSafePublicUrl("https://8.8.8.8/x"), true);
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = prev;
+  }
+});
+
+test("proxied content types can't become pages on our origin", () => {
+  for (const t of ["text/html", "text/html; charset=utf-8", "image/svg+xml", "application/xhtml+xml", "application/javascript", "text/xml", "", null]) {
+    assert.equal(safeMediaType(t), "application/octet-stream", String(t));
+  }
+  for (const t of ["video/mp2t", "application/vnd.apple.mpegurl", "text/vtt; charset=utf-8", "audio/mp4", "image/jpeg"]) {
+    assert.equal(safeMediaType(t), t);
+  }
 });

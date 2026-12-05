@@ -13,8 +13,8 @@ const TTL_MINUTES = 60;
 export const POST = route(async (req: Request) => {
   const input = await readJson(req, ForgotPasswordSchema);
   const email = input.email.toLowerCase();
-  rateLimit(`forgot:${clientIp(req)}`, 5, 15 * 60_000);
-  rateLimit(`forgot:${email}`, 3, 15 * 60_000);
+  await rateLimit(`forgot:${clientIp(req)}`, 5, 15 * 60_000);
+  await rateLimit(`forgot:${email}`, 3, 15 * 60_000);
 
   const user = await db().user.findUnique({ where: { email } });
   if (user) {

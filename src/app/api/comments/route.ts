@@ -65,7 +65,7 @@ export const POST = route(async (req: Request) => {
   if (!cfg.commentsEnabled) {
     throw new HttpError(403, "comments_disabled", "Comments are currently disabled.");
   }
-  rateLimit(`comment:${user.id}`, 10, 60_000);
+  await rateLimit(`comment:${user.id}`, 10, 60_000);
   const input = await readJson(req, CommentPostSchema);
 
   if (input.parentId) {

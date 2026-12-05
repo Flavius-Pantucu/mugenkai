@@ -6,7 +6,6 @@ import { adaptSkipTimes } from "@/lib/skip-times-adapter";
 export const dynamic = "force-dynamic";
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
@@ -182,7 +181,7 @@ export async function GET(request: NextRequest) {
     );
   } catch (error: any) {
     return NextResponse.json(
-      { intro: null, outro: null, error: error.message, found: false },
+      { intro: null, outro: null, error: "Failed to load skip times", found: false },
       { status: 500, headers: CORS_HEADERS }
     );
   }

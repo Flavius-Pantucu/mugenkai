@@ -271,7 +271,6 @@ export function EmbedPlayer({
   const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   // Pointer resting on the controls bar: never auto-hide under it.
   const overControlsRef = useRef(false);
-  const progressSaveTimer = useRef<NodeJS.Timeout | null>(null);
   const isPlayingRef = useRef<boolean>(false);
   const showControlsRef = useRef<boolean>(true);
   const isSwitchingServerRef = useRef<boolean>(false);
@@ -1070,23 +1069,6 @@ export function EmbedPlayer({
         percentage: dur > 0 ? Math.round((current / dur) * 1000) / 10 : 0,
         paused: false,
       });
-    }
-
-    if (!progressSaveTimer.current) {
-      progressSaveTimer.current = setTimeout(() => {
-        fetch("/api/stream-progress", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            anilistId,
-            malId,
-            episode: episodeNumber,
-            currentTime: Math.floor(current),
-            duration: Math.floor(dur),
-          }),
-        }).catch(() => {});
-        progressSaveTimer.current = null;
-      }, 4000);
     }
   };
 

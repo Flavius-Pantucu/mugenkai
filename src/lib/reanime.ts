@@ -1,5 +1,6 @@
 import axios from "axios";
 import { resolveAnimeIds } from "./anime-resolver";
+import { parseJsLiteral } from "./js-literal";
 
 const BASE_URL = "https://reanime.to";
 
@@ -345,8 +346,7 @@ export async function decryptFlixStream(
     throw new Error("Could not parse player payload from flixcloud embed page");
   }
 
-  const fn = new Function("return " + dataMatch[1]);
-  const dataArr = fn();
+  const dataArr = parseJsLiteral(dataMatch[1]) as any[];
   const pageData = dataArr.find(
     (d: any) => d && d.data && d.data.obfuscated_crypto_data
   )?.data;
@@ -651,8 +651,7 @@ export async function extractFlixSkipTimes(
   }
 
   try {
-    const fn = new Function("return " + dataMatch[1]);
-    const dataArr = fn();
+    const dataArr = parseJsLiteral(dataMatch[1]) as any[];
     const pageData = dataArr.find(
       (d: any) =>
         d &&

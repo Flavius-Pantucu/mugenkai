@@ -1,37 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
-import http from "http";
-import https from "https";
 import { decryptFlixStream, findAndStream } from "@/lib/reanime";
 import { getFreshStreamToken } from "@/lib/token-refresher";
 import { isStreamTokenExpired } from "@/lib/token-utils";
 import { checkRateLimit, clientIp, logSecurityEvent, tooManyRequestsResponse } from "@/server/http";
-import { isSafePublicUrl } from "@/shared/validators";
+import { safeAxiosConfig } from "@/server/safe-net";
+import { isSafePublicUrl, safeMediaType } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
-const httpAgent = new http.Agent({
-  keepAlive: true,
-  maxSockets: 40,
-  maxFreeSockets: 10,
-  timeout: 30000,
-});
-
-const httpsAgent = new https.Agent({
-  keepAlive: true,
-  maxSockets: 40,
-  maxFreeSockets: 10,
-  timeout: 30000,
-});
-
-const m3u8Axios = axios.create({
-  httpAgent,
-  httpsAgent,
-  timeout: 15000,
-});
+const m3u8Axios = axios.create({ ...safeAxiosConfig, timeout: 15000 });
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
@@ -454,7 +434,7 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": String(response.headers["content-type"] || "text/plain"),
+        "Content-Type": safeMediaType(response.headers["content-type"]),
         "Cache-Control": "no-cache, no-store, must-revalidate",
       },
     });
@@ -463,8 +443,9 @@ export async function GET(request: NextRequest) {
       err.response?.status && err.response.status >= 400 && err.response.status < 500
         ? err.response.status
         : 502;
+    console.error("[proxy:m3u8] upstream error:", err?.message || err);
     return NextResponse.json(
-      { error: `Proxy upstream error: ${err.message || err}`, code: upstreamStatus },
+      { error: "Proxy upstream error", code: upstreamStatus },
       { status: upstreamStatus, headers: CORS_HEADERS }
     );
   }

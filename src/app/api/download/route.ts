@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "*",
   "Access-Control-Expose-Headers": "Content-Disposition, X-Episode-Duration, X-Episode-Resolution",
@@ -88,7 +87,8 @@ export async function GET(request: NextRequest) {
   try {
     plan = await buildDownloadPlan(playlistUrl, audio, quality, request.signal);
   } catch (err: any) {
-    return errorResponse(502, "PLAYLIST_ERROR", err?.message || "Failed to read stream playlist");
+    console.error("[download] playlist error:", err?.message || err);
+    return errorResponse(502, "PLAYLIST_ERROR", "Failed to read stream playlist");
   }
   if (plan.video.segments.length === 0) {
     return errorResponse(502, "PLAYLIST_ERROR", "Stream playlist contains no segments");
@@ -105,7 +105,8 @@ export async function GET(request: NextRequest) {
         "This server delivers audio as a separate track; ffmpeg must be installed on the API host to merge it. Try server=buzz or server=yuri."
       );
     }
-    return errorResponse(500, "DOWNLOAD_ERROR", err?.message || "Failed to start download");
+    console.error("[download] start error:", err?.message || err);
+    return errorResponse(500, "DOWNLOAD_ERROR", "Failed to start download");
   }
 
   const filename = buildFilename(title, episode, audio, result.container);

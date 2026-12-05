@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import http from "http";
-import https from "https";
 import axios from "axios";
 import { checkRateLimit, tooManyRequestsResponse } from "@/server/http";
+import { safeAxiosConfig } from "@/server/safe-net";
 import { isSafePublicUrl } from "@/shared/validators";
 import { findTsStartOffset, looksLikeTextErrorPayload } from "@/lib/stream-proxy/media-buffer";
 
 export const dynamic = "force-dynamic";
 
-const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50, maxFreeSockets: 10, timeout: 30000 });
-const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50, maxFreeSockets: 10, timeout: 30000 });
-const segmentAxios = axios.create({ httpAgent, httpsAgent, timeout: 15000, responseType: "arraybuffer" });
+const segmentAxios = axios.create({ ...safeAxiosConfig, timeout: 15000, responseType: "arraybuffer" });
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
@@ -194,5 +190,5 @@ export async function GET(request: NextRequest) {
   if ("buf" in result) {
     return segmentResponse(result.buf);
   }
-  return NextResponse.json({ error: result.error }, { status: result.status, headers: CORS_HEADERS });
+  return NextResponse.json({ error: result.status === 404 ? "Segment not found" : "Segment proxy error" }, { status: result.status, headers: CORS_HEADERS });
 }

@@ -33,7 +33,7 @@ Demo mode needs no setup, so the app runs before a database exists.
    curl -H "Authorization: Bearer $CRON_SECRET" localhost:3000/api/cron/catalog   # AniList: anime + manga
    curl -H "Authorization: Bearer $CRON_SECRET" localhost:3000/api/cron/manga     # MangaDex chapters
    ```
-   Or sign in with an email listed in `ADMIN_EMAILS` and use **Admin → Data sync → Run now**.
+   Or register with an email listed in `ADMIN_EMAILS`, complete a password reset to verify it (that grants admin), and use **Admin → Data sync → Run now**.
 
 ## Sync jobs
 

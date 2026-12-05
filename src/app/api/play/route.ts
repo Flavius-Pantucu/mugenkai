@@ -11,7 +11,6 @@ import { checkRateLimit, tooManyRequestsResponse } from "@/server/http";
 export const dynamic = "force-dynamic";
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
@@ -1006,12 +1005,13 @@ export async function GET(request: NextRequest) {
       { status: 200, headers: CORS_HEADERS }
     );
   } catch (err: any) {
+    console.error("[/api/play] resolve failed:", err?.message || err);
     return NextResponse.json(
       {
         success: false,
         code: "INTERNAL_ERROR",
         available: false,
-        error: err?.message || "Failed to resolve playback source",
+        error: "Failed to resolve playback source",
       },
       { status: 500, headers: CORS_HEADERS }
     );

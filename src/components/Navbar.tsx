@@ -170,7 +170,7 @@ export function Navbar({ searchIndex }: { searchIndex: SearchIndex }) {
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={logout} variant="destructive">
+                  <DropdownMenuItem onSelect={() => logout()} variant="destructive">
                     <LogOut className="size-4" />
                     Sign out
                   </DropdownMenuItem>

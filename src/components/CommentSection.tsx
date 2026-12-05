@@ -262,7 +262,7 @@ function CommentItem({ comment: c, me, depth }: { comment: ThreadComment; me: Au
                     Delete
                   </Button>
                 )}
-                {!c.mine && (
+                {me && !c.mine && (
                   <Button
                     variant="ghost"
                     size="sm"

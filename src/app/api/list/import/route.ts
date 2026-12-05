@@ -30,7 +30,7 @@ const STATUS: Record<string, ListStatus> = {
 export const POST = route(async (req: Request) => {
   const { username } = await readJson(req, BodySchema);
   const user = await requireUser();
-  rateLimit(`import:${user.id}`, 3, 60_000);
+  await rateLimit(`import:${user.id}`, 3, 60_000);
 
   const entries: Entry[] = [];
   for (const type of ["ANIME", "MANGA"]) {

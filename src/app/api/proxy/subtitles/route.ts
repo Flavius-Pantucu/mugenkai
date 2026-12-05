@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
 import { checkRateLimit, clientIp, logSecurityEvent, tooManyRequestsResponse } from "@/server/http";
+import { safeAxiosConfig } from "@/server/safe-net";
 import { isSafePublicUrl } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
@@ -159,6 +159,7 @@ export async function GET(request: NextRequest) {
     }
 
     const response = await axios.get(targetUrl, {
+      ...safeAxiosConfig,
       responseType: "text",
       timeout: 10000,
       headers: {

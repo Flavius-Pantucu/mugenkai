@@ -80,8 +80,8 @@ export function AdminPage({ data }: { data: AdminData | null }) {
           <h1 className="text-2xl font-bold text-white">Admin</h1>
           <p className="mt-3 text-pretty text-zinc-400">
             The admin console reads the database, and this deployment runs without one. Set <code className="text-lagoon-200">DATABASE_URL</code> and{" "}
-            <code className="text-lagoon-200">CRON_SECRET</code>, then sign in with an address listed in{" "}
-            <code className="text-lagoon-200">ADMIN_EMAILS</code>.
+            <code className="text-lagoon-200">CRON_SECRET</code>, then register with an address listed in{" "}
+            <code className="text-lagoon-200">ADMIN_EMAILS</code> and complete a password reset to verify it.
           </p>
         </div>
       </div>

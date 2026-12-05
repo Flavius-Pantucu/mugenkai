@@ -1,6 +1,5 @@
 import axios from "axios";
-import http from "http";
-import https from "https";
+import { assertPublicUrl, checkRedirect, safeAxiosConfig, safeFetch, safeLookup } from "@/server/safe-net";
 import { decryptFlixStream, findAndStream } from "./reanime";
 import {
   extractStreamToken,
@@ -9,26 +8,9 @@ import {
   isStreamTokenExpired,
 } from "./token-utils";
 
-// Persistent keep-alive agents for proxying
-const httpAgent = new http.Agent({
-  keepAlive: true,
-  maxSockets: 60,
-  maxFreeSockets: 20,
-  timeout: 30000,
-});
-
-const httpsAgent = new https.Agent({
-  keepAlive: true,
-  maxSockets: 60,
-  maxFreeSockets: 20,
-  timeout: 30000,
-});
-
-const defaultAxios = axios.create({
-  httpAgent,
-  httpsAgent,
-  timeout: 15000,
-});
+// URLs reaching fetchBufferWithBypass come from clients (/api/proxy/ts, /key), so all three
+// fetchers below go through the SSRF guard in safe-net.
+const defaultAxios = axios.create({ ...safeAxiosConfig, timeout: 15000 });
 
 // Dynamic got-scraping loader for bypassing Cloudflare & datacenter TLS blocks
 let gotScrapingModule: any = null;
@@ -296,11 +278,19 @@ export async function fetchBufferWithBypass(
     timeoutMs = 12000,
   } = options;
 
+  try {
+    await assertPublicUrl(url);
+  } catch {
+    return null;
+  }
+
   // 1. Try got-scraping first (bypasses Cloudflare & datacenter TLS blocks)
   try {
     const got = await getGotScraping();
     if (got) {
       const res = await got(url, {
+        dnsLookup: safeLookup,
+        hooks: { beforeRedirect: [(opts: { url: URL }) => checkRedirect({ protocol: opts.url.protocol, hostname: opts.url.hostname })] },
         responseType: "buffer",
         headers: {
           "User-Agent": userAgent,
@@ -350,7 +340,7 @@ export async function fetchBufferWithBypass(
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const fRes = await fetch(url, {
+    const fRes = await safeFetch(url, {
       signal: controller.signal,
       headers: {
         "User-Agent": userAgent,

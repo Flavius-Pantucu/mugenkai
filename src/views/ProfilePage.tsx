@@ -21,10 +21,10 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/context/AuthContext";
-import { LIST_STATUSES, ProfileSettingsSchema, type ListStatus, type AnimeSummary, type MangaSummary, type ProfileSettingsInput, type UserProfile } from "@/data/schema";
+import { ChangePasswordSchema, LIST_STATUSES, ProfileSettingsSchema, type ChangePasswordInput, type ListStatus, type AnimeSummary, type MangaSummary, type ProfileSettingsInput, type UserProfile } from "@/data/schema";
 import { episodeLabel, parseChapterId, parseEpisodeId } from "@/data/series";
 import { importFromAniList, listLabel, useList } from "@/lib/list";
-import { isRemote } from "@/lib/api";
+import { api, isRemote } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { continueWatching, useProgress, WATCHED_AT } from "@/lib/progress";
 
@@ -255,6 +255,7 @@ export function ProfilePage({ anime, manga }: { anime: AnimeSummary[]; manga: Ma
 
           <TabsContent value="settings">
             <SettingsForm user={user} />
+            {isRemote() && <SecurityForm />}
           </TabsContent>
         </Tabs>
       </div>
@@ -316,14 +317,18 @@ function AniListImport() {
 }
 
 function SettingsForm({ user }: { user: UserProfile }) {
-  const { updateProfile } = useAuth();
+  const { updateProfile, backend } = useAuth();
   const form = useForm<ProfileSettingsInput>({
     resolver: zodResolver(ProfileSettingsSchema),
-    defaultValues: { username: user.username, email: user.email, bio: user.bio, matureContent: user.matureContent, notifications: user.notifications },
+    defaultValues: { username: user.username, email: user.email, bio: user.bio, matureContent: user.matureContent, notifications: user.notifications, currentPassword: "" },
   });
-  const save = (values: ProfileSettingsInput) =>
-    updateProfile(values)
-      .then(() => toast.success("Settings saved"))
+  const emailChanged = backend && form.watch("email").trim().toLowerCase() !== user.email;
+  const save = ({ currentPassword, ...values }: ProfileSettingsInput) =>
+    updateProfile(emailChanged ? { ...values, currentPassword } : values)
+      .then(() => {
+        form.setValue("currentPassword", "");
+        toast.success(emailChanged ? "Email changed. Other devices were signed out." : "Settings saved");
+      })
       .catch((err: Error) => form.setError("root", { message: err.message }));
 
   const toggles = [
@@ -352,6 +357,22 @@ function SettingsForm({ user }: { user: UserProfile }) {
             </FormItem>
           )}
         />
+        {emailChanged && (
+          <FormField
+            control={form.control}
+            name="currentPassword"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Current password</FormLabel>
+                <FormControl>
+                  <Input type="password" autoComplete="current-password" {...field} value={field.value ?? ""} />
+                </FormControl>
+                <FormDescription>Needed to change your email. Other devices will be signed out.</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
         <FormField
           control={form.control}
           name="username"
@@ -404,5 +425,71 @@ function SettingsForm({ user }: { user: UserProfile }) {
         </Button>
       </form>
     </Form>
+  );
+}
+
+function SecurityForm() {
+  const { logout } = useAuth();
+  const router = useRouter();
+  const form = useForm<ChangePasswordInput>({
+    resolver: zodResolver(ChangePasswordSchema),
+    defaultValues: { currentPassword: "", password: "", confirmPassword: "" },
+  });
+  const save = (values: ChangePasswordInput) =>
+    api("/api/auth/change-password", { body: values })
+      .then(() => {
+        form.reset();
+        toast.success("Password changed. Other devices were signed out.");
+      })
+      .catch((err: Error) => form.setError("root", { message: err.message }));
+  const signOutEverywhere = async () => {
+    await logout(true);
+    router.push("/login");
+  };
+
+  const fields = [
+    { name: "currentPassword", label: "Current password", autoComplete: "current-password" },
+    { name: "password", label: "New password", autoComplete: "new-password" },
+    { name: "confirmPassword", label: "Confirm new password", autoComplete: "new-password" },
+  ] as const;
+
+  return (
+    <div className="mt-10 max-w-2xl space-y-6 border-t border-white/[0.06] pt-8">
+      <h2 className="text-lg font-semibold text-white">Password and sessions</h2>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(save)} className="space-y-4" noValidate>
+          {form.formState.errors.root && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {form.formState.errors.root.message}
+            </p>
+          )}
+          {fields.map((f) => (
+            <FormField
+              key={f.name}
+              control={form.control}
+              name={f.name}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{f.label}</FormLabel>
+                  <FormControl>
+                    <Input type="password" autoComplete={f.autoComplete} {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          ))}
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            Change password
+          </Button>
+        </form>
+      </Form>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <p className="text-sm text-muted-foreground">Lost a device or signed in somewhere public? End every session, including this one.</p>
+        <Button variant="destructive" onClick={signOutEverywhere}>
+          Sign out everywhere
+        </Button>
+      </div>
+    </div>
   );
 }

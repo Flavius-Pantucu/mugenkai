@@ -150,7 +150,14 @@ export const ProfileSettingsSchema = UserProfileSchema.pick({ username: true, em
     .refine((u) => u.startsWith(AVATAR_PREFIX), "Pick an avatar from the character list")
     .nullable()
     .optional(),
+  /** Required by the API only when the email changes. */
+  currentPassword: z.string().optional(),
 });
+
+export const ChangePasswordSchema = z
+  .object({ currentPassword: z.string().min(1, "Enter your current password"), password: NewPassword, confirmPassword: z.string() })
+  .refine((v) => v.password === v.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] });
+export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 
 // Viewing progress, persisted in the browser until there is an API. Validated on every read.
 export const ProgressStateSchema = z.object({

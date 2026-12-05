@@ -1,12 +1,32 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { headers } from "next/headers";
 import { requireAdmin } from "@/server/auth";
 import { db } from "@/server/db";
-import { logSecurityEvent } from "@/server/http";
+import { clientIp, logSecurityEvent } from "@/server/http";
 import type { FooterColumnItem, NavLinkItem } from "@/server/site-config";
 import { isJobName, runJob } from "@/server/sync/jobs";
 import { syncMissingMangaChapters } from "@/server/sync/mangadex";
+
+/** Every admin mutation lands in the security log with who did it and from where. */
+async function audit(me: { username: string }, detail: string) {
+  const ip = clientIp(new Request("http://x", { headers: await headers() }));
+  logSecurityEvent("ADMIN_ACTION", ip, "/admin", `${me.username} ${detail}`);
+}
+
+/** Admin-entered links render as <Link href>: only site paths and http(s), never javascript:/data:. */
+function safeHref(v: string | null | undefined): string | null {
+  const s = v?.trim();
+  if (!s) return null;
+  if ((s.startsWith("/") && !s.startsWith("//")) || /^https?:\/\//i.test(s)) return s;
+  throw new Error(`Link must be a site path or http(s) URL: ${s.slice(0, 60)}`);
+}
+
+function oneOf<T extends string>(v: string, allowed: readonly T[], field: string): T {
+  if (!(allowed as readonly string[]).includes(v)) throw new Error(`Invalid ${field}`);
+  return v as T;
+}
 
 function revalidateAllCatalog() {
   revalidateTag("catalog", "max");
@@ -21,7 +41,7 @@ export async function runSync(job: string) {
   const me = await requireAdmin();
   if (!isJobName(job)) throw new Error(`Unknown job: ${job}`);
   const result = await runJob(job);
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} ran sync:${job}`);
+  await audit(me, `ran sync:${job}`);
   revalidatePath("/admin");
   return result.ok ? { ok: true as const, ms: result.ms } : { ok: false as const, error: result.error };
 }
@@ -30,7 +50,7 @@ export async function runSync(job: string) {
 export async function retryMissingMangaChapters() {
   const me = await requireAdmin();
   const res = await syncMissingMangaChapters(30);
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} retried missing manga chapters (${res.filled}/${res.checked})`);
+  await audit(me, `retried missing manga chapters (${res.filled}/${res.checked})`);
   revalidateAllCatalog();
   return res;
 }
@@ -46,14 +66,14 @@ export async function setUserRole(userId: string, role: "USER" | "ADMIN") {
   const { id, me } = await otherUser(userId);
   if (role !== "USER" && role !== "ADMIN") throw new Error("Unknown role");
   await db().user.update({ where: { id }, data: { role } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} set role=${role} on ${id}`);
+  await audit(me, `set role=${role} on ${id}`);
   revalidatePath("/admin");
 }
 
 export async function signOutUser(userId: string) {
   const { id, me } = await otherUser(userId);
   await db().session.deleteMany({ where: { userId: id } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} signed out ${id}`);
+  await audit(me, `signed out ${id}`);
   revalidatePath("/admin");
 }
 
@@ -61,7 +81,7 @@ export async function signOutUser(userId: string) {
 export async function deleteUser(userId: string) {
   const { id, me } = await otherUser(userId);
   await db().user.delete({ where: { id } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} deleted user ${id}`);
+  await audit(me, `deleted user ${id}`);
   revalidatePath("/admin");
 }
 
@@ -71,14 +91,14 @@ export async function banUser(userId: string, reason?: string) {
     db().user.update({ where: { id }, data: { bannedAt: new Date(), banReason: reason?.trim() || "Suspended by administrator" } }),
     db().session.deleteMany({ where: { userId: id } }),
   ]);
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} banned ${id}`);
+  await audit(me, `banned ${id}`);
   revalidatePath("/admin");
 }
 
 export async function unbanUser(userId: string) {
   const { id, me } = await otherUser(userId);
   await db().user.update({ where: { id }, data: { bannedAt: null, banReason: null } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} unbanned ${id}`);
+  await audit(me, `unbanned ${id}`);
   revalidatePath("/admin");
 }
 
@@ -86,7 +106,7 @@ export async function muteUser(userId: string, hours: number) {
   const { id, me } = await otherUser(userId);
   const mutedUntil = hours > 0 ? new Date(Date.now() + hours * 3_600_000) : null;
   await db().user.update({ where: { id }, data: { mutedUntil } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} ${hours > 0 ? `muted ${id} for ${hours}h` : `unmuted ${id}`}`);
+  await audit(me, `${hours > 0 ? `muted ${id} for ${hours}h` : `unmuted ${id}`}`);
   revalidatePath("/admin");
 }
 
@@ -146,18 +166,20 @@ export async function updateSiteConfig(input: SiteConfigInput) {
     tagline: input.tagline.trim(),
     footerCopyright: input.footerCopyright.trim(),
     announcementText: input.announcementText?.trim() || null,
-    announcementLink: input.announcementLink?.trim() || null,
-    announcementType: input.announcementType,
+    announcementLink: safeHref(input.announcementLink),
+    announcementType: oneOf(input.announcementType, ["info", "warning", "success"] as const, "announcement type"),
     announcementActive: input.announcementActive,
     maintenanceMode: input.maintenanceMode,
     maintenanceMessage: input.maintenanceMessage.trim() || "We are performing scheduled maintenance. Back shortly.",
     registrationOpen: input.registrationOpen,
     commentsEnabled: input.commentsEnabled,
     downloadsEnabled: input.downloadsEnabled,
-    heroMode: input.heroMode,
+    heroMode: oneOf(input.heroMode, ["auto", "pinned", "mixed"] as const, "hero mode"),
     pinnedHeroIds: input.pinnedHeroIds.map((s) => s.trim()).filter(Boolean),
-    footerLinks: input.footerLinks ? (input.footerLinks as object) : undefined,
-    navLinks: input.navLinks ? (input.navLinks as object) : undefined,
+    footerLinks: input.footerLinks
+      ? input.footerLinks.map((c) => ({ title: String(c.title), links: c.links.map((l) => ({ label: String(l.label), href: safeHref(l.href) ?? "/" })) }))
+      : undefined,
+    navLinks: input.navLinks ? input.navLinks.map((l) => ({ label: String(l.label), to: safeHref(l.to) ?? "/" })) : undefined,
   };
 
   await db().siteConfig.upsert({
@@ -166,7 +188,7 @@ export async function updateSiteConfig(input: SiteConfigInput) {
     update: data,
   });
 
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} updated site config`);
+  await audit(me, `updated site config`);
   revalidateTag("site-config", "max");
   revalidatePath("/", "layout");
   revalidatePath("/admin");
@@ -204,14 +226,14 @@ export async function upsertSeries(input: UpsertSeriesInput) {
   if (!id) throw new Error("Series ID is required");
 
   const data = {
-    kind: input.kind,
+    kind: oneOf(input.kind, ["ANIME", "MANGA"] as const, "kind"),
     title: input.title.trim(),
     nativeTitle: input.nativeTitle.trim() || input.title.trim(),
     description: input.description.trim(),
-    coverImage: input.coverImage.trim(),
-    bannerImage: input.bannerImage.trim() || input.coverImage.trim(),
+    coverImage: safeHref(input.coverImage) ?? "",
+    bannerImage: safeHref(input.bannerImage) ?? safeHref(input.coverImage) ?? "",
     color: input.color?.trim() || null,
-    status: input.status,
+    status: oneOf(input.status, ["ONGOING", "COMPLETED"] as const, "status"),
     rating: Math.max(0, Math.min(10, Number(input.rating) || 0)),
     popularity: Math.max(0, Math.round(Number(input.popularity) || 0)),
     year: Math.max(1900, Math.min(2100, Math.round(Number(input.year) || 2026))),
@@ -252,7 +274,7 @@ export async function upsertSeries(input: UpsertSeriesInput) {
     }
   }
 
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} saved series ${id}`);
+  await audit(me, `saved series ${id}`);
   revalidateAllCatalog();
   revalidatePath(`/anime/${id}`);
   revalidatePath(`/manga/${id}`);
@@ -261,7 +283,7 @@ export async function upsertSeries(input: UpsertSeriesInput) {
 export async function deleteSeries(seriesId: string) {
   const me = await requireAdmin();
   await db().series.delete({ where: { id: seriesId } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} deleted series ${seriesId}`);
+  await audit(me, `deleted series ${seriesId}`);
   revalidateAllCatalog();
 }
 
@@ -287,17 +309,18 @@ export async function addStreamingLink(input: { seriesId: string; provider: stri
     data: {
       seriesId: input.seriesId,
       provider: input.provider.trim(),
-      url: input.url.trim(),
+      url: safeHref(input.url) ?? "",
       language: input.language?.trim() || null,
     },
   });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} added link for ${input.seriesId}`);
+  await audit(me, `added link for ${input.seriesId}`);
   revalidateAllCatalog();
   revalidatePath(`/anime/${input.seriesId}`);
 }
 
 export async function deleteStreamingLink(linkId: string) {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `deleted link ${linkId}`);
   await db().streamingLink.delete({ where: { id: linkId } });
   revalidateAllCatalog();
 }
@@ -311,8 +334,9 @@ export async function upsertEpisode(input: {
   thumbnail: string;
   duration: number;
 }) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const id = `${input.seriesId}-s${input.seasonNumber}-e${input.number}`;
+  await audit(me, `saved episode ${id}`);
   await db().episode.upsert({
     where: { id },
     create: {
@@ -322,12 +346,12 @@ export async function upsertEpisode(input: {
       seasonNumber: input.seasonNumber,
       number: input.number,
       title: input.title.trim(),
-      thumbnail: input.thumbnail.trim(),
+      thumbnail: safeHref(input.thumbnail) ?? "",
       duration: Math.max(1, Math.round(input.duration)),
     },
     update: {
       title: input.title.trim(),
-      thumbnail: input.thumbnail.trim(),
+      thumbnail: safeHref(input.thumbnail) ?? "",
       duration: Math.max(1, Math.round(input.duration)),
     },
   });
@@ -336,7 +360,8 @@ export async function upsertEpisode(input: {
 }
 
 export async function deleteEpisode(episodeId: string) {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `deleted episode ${episodeId}`);
   await db().episode.delete({ where: { id: episodeId } });
   revalidateAllCatalog();
 }
@@ -349,8 +374,9 @@ export async function upsertChapter(input: {
   externalUrl?: string | null;
   scanlationGroup?: string | null;
 }) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const id = `${input.seriesId}-ch-${input.number}`;
+  await audit(me, `saved chapter ${id}`);
   await db().chapter.upsert({
     where: { id },
     create: {
@@ -359,14 +385,14 @@ export async function upsertChapter(input: {
       number: input.number,
       title: input.title.trim() || `Chapter ${input.number}`,
       pageCount: Math.max(0, Math.round(input.pageCount)),
-      externalUrl: input.externalUrl?.trim() || null,
+      externalUrl: safeHref(input.externalUrl),
       scanlationGroup: input.scanlationGroup?.trim() || null,
       publishedAt: new Date(),
     },
     update: {
       title: input.title.trim() || `Chapter ${input.number}`,
       pageCount: Math.max(0, Math.round(input.pageCount)),
-      externalUrl: input.externalUrl?.trim() || null,
+      externalUrl: safeHref(input.externalUrl),
       scanlationGroup: input.scanlationGroup?.trim() || null,
     },
   });
@@ -375,13 +401,15 @@ export async function upsertChapter(input: {
 }
 
 export async function deleteChapter(chapterId: string) {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `deleted chapter ${chapterId}`);
   await db().chapter.delete({ where: { id: chapterId } });
   revalidateAllCatalog();
 }
 
 export async function updateSeason(input: { id: string; title: string; year: number; episodeCount: number; airing: boolean }) {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `updated season ${input.id}`);
   await db().season.update({
     where: { id: input.id },
     data: {
@@ -404,24 +432,27 @@ export async function adminDeleteComment(commentId: string, hard = false) {
     await db().comment.update({ where: { id: commentId }, data: { deletedAt: new Date() } });
   }
   await db().commentReport.updateMany({ where: { commentId, status: "OPEN" }, data: { status: "RESOLVED" } });
-  logSecurityEvent("ADMIN_ACTION", "admin", "/admin", `${me.username} ${hard ? "hard-" : ""}deleted comment ${commentId}`);
+  await audit(me, `${hard ? "hard-" : ""}deleted comment ${commentId}`);
   revalidatePath("/admin");
 }
 
 export async function adminRestoreComment(commentId: string) {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `restored comment ${commentId}`);
   await db().comment.update({ where: { id: commentId }, data: { deletedAt: null } });
   revalidatePath("/admin");
 }
 
 export async function adminToggleSpoiler(commentId: string, spoiler: boolean) {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `set spoiler=${spoiler} on comment ${commentId}`);
   await db().comment.update({ where: { id: commentId }, data: { spoiler } });
   revalidatePath("/admin");
 }
 
 export async function resolveReport(reportId: string, status: "RESOLVED" | "DISMISSED") {
-  await requireAdmin();
+  const me = await requireAdmin();
+  await audit(me, `set report ${reportId} to ${status}`);
   await db().commentReport.update({ where: { id: reportId }, data: { status } });
   revalidatePath("/admin");
 }

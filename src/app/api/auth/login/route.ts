@@ -10,8 +10,8 @@ export const POST = route(async (req: Request) => {
   const input = await readJson(req, LoginSchema);
   const email = input.email.toLowerCase();
   const ip = clientIp(req);
-  rateLimit(`login:${ip}`, 20, 15 * 60_000);
-  rateLimit(`login:${email}`, 10, 15 * 60_000);
+  await rateLimit(`login:${ip}`, 20, 15 * 60_000);
+  await rateLimit(`login:${email}`, 10, 15 * 60_000);
 
   const user = await db().user.findUnique({ where: { email } });
   const ok = await verifyPassword(input.password, user?.passwordHash ?? (await (dummyHash ??= hashPassword(crypto.randomUUID()))));

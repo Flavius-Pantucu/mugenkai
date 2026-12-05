@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit, clientIp, logSecurityEvent, tooManyRequestsResponse } from "@/server/http";
-import { isSafePublicUrl } from "@/shared/validators";
+import { safeFetch } from "@/server/safe-net";
+import { isSafePublicUrl, safeMediaType } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
 const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
@@ -115,15 +115,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(targetUrl, {
-      headers: upstreamHeaders,
-      redirect: "follow",
-    });
+    const upstream = await safeFetch(targetUrl, { headers: upstreamHeaders });
 
     if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => "");
       return NextResponse.json(
-        { error: `Upstream returned ${upstream.status}: ${errText.slice(0, 100)}` },
+        { error: `Upstream returned ${upstream.status}` },
         { status: upstream.status === 404 ? 404 : 502, headers: CORS_HEADERS }
       );
     }
@@ -150,11 +146,9 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const ctOverride = searchParams.get("ct");
-    let contentType = ct || "application/octet-stream";
-    if (ctOverride) {
-      contentType = ctOverride;
-    } else if (
+    // Never let the caller or the upstream pick an executable type (text/html, svg…) on our origin.
+    let contentType = safeMediaType(ct);
+    if (
       targetUrl.split("?")[0].toLowerCase().endsWith(".ts") &&
       (ct.startsWith("image/") || (ct.startsWith("text/") && !ct.includes("html")))
     ) {
@@ -189,8 +183,13 @@ export async function GET(request: NextRequest) {
       headers: outHeaders,
     });
   } catch (err: any) {
+    if (err?.code === "ESSRF") {
+      logSecurityEvent("SSRF_BLOCKED", clientIp(request), "/api/proxy", targetUrl.slice(0, 200));
+      return NextResponse.json({ error: "Prohibited URL (SSRF protection)" }, { status: 403, headers: CORS_HEADERS });
+    }
+    console.error("[proxy] fetch failed:", err?.message || err);
     return NextResponse.json(
-      { error: `Proxy fetch failed: ${err.message || err}` },
+      { error: "Proxy fetch failed" },
       { status: 502, headers: CORS_HEADERS }
     );
   }

@@ -129,8 +129,9 @@ async function upstashRateLimit(key: string, limit: number, windowMs: number) {
   }
 }
 
-export function rateLimit(key: string, limit: number, windowMs: number) {
-  const res = memoryRateLimit(key, limit, windowMs);
+/** Shared across serverless instances via Upstash when configured; per-instance memory otherwise. */
+export async function rateLimit(key: string, limit: number, windowMs: number) {
+  const res = (await upstashRateLimit(key, limit, windowMs)) ?? memoryRateLimit(key, limit, windowMs);
   if (!res.ok) {
     throw new HttpError(429, "rate_limited", "Too many attempts, try again in a minute");
   }
@@ -187,9 +188,15 @@ export function getCorsHeaders(req: Request, methods = "GET, HEAD, OPTIONS"): Re
   return headers;
 }
 
+/**
+ * Only headers the platform overwrites count. Vercel sets x-real-ip / x-vercel-forwarded-for and
+ * replaces any client-sent x-forwarded-for; cf-connecting-ip is NOT stripped on Vercel, so a client
+ * could send a fresh value per request and get a fresh rate-limit bucket each time.
+ * Behind Cloudflare or another proxy, make it set x-real-ip.
+ */
 export const clientIp = (req: Request) =>
-  req.headers.get("cf-connecting-ip") ??
   req.headers.get("x-real-ip") ??
+  req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ??
   req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
   "unknown";
 
