@@ -444,7 +444,7 @@ export function WatchPage({
                         aria-pressed={on}
                         title={tip}
                         className={cn(
-                          "inline-flex h-6 items-center gap-1.5 rounded-full px-3 font-medium transition-colors cursor-pointer",
+                          "inline-flex h-6 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
                           on ? "bg-lagoon-500/20 text-lagoon-200" : "text-zinc-500 hover:text-zinc-200",
                         )}
                       >
@@ -452,7 +452,7 @@ export function WatchPage({
                         {label}
                       </button>
                     ))}
-                    <span className="mx-0.5 h-4 w-px bg-white/10" />
+                    <span className="h-4 w-px bg-white/10" />
                     <button
                       type="button"
                       onClick={share}
