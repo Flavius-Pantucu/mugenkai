@@ -143,10 +143,14 @@ const dbAnime = unstable_cache(
     if (!r || r.seasons.length === 0) return null;
     const summary = (await dbCatalog()).anime.find((a) => a.id === id);
     if (!summary) return null;
-    return {
-      ...summary,
-      links: r.links.map((l) => ({ provider: l.provider, url: l.url })),
-      episodes: r.episodes.map((e) => ({
+    const episodesBySeason = new Map<number, Map<number, Episode>>();
+    for (const e of r.episodes) {
+      let byNum = episodesBySeason.get(e.seasonNumber);
+      if (!byNum) {
+        byNum = new Map();
+        episodesBySeason.set(e.seasonNumber, byNum);
+      }
+      byNum.set(e.number, {
         id: e.id,
         animeId: e.seriesId,
         seasonNumber: e.seasonNumber,
@@ -157,7 +161,35 @@ const dbAnime = unstable_cache(
         thumbnail: e.thumbnail,
         links: e.links.map((l) => ({ provider: l.provider, url: l.url })),
         releasedAt: e.airedAt?.toISOString() ?? null,
-      })),
+      });
+    }
+
+    const episodes: Episode[] = [];
+    for (const s of r.seasons) {
+      const byNum = episodesBySeason.get(s.number) ?? new Map<number, Episode>();
+      for (let n = 1; n <= s.episodeCount; n++) {
+        if (!byNum.has(n)) {
+          byNum.set(n, {
+            id: `${r.id}-s${s.number}-e${n}`,
+            animeId: r.id,
+            seasonNumber: s.number,
+            episodeNumber: n,
+            title: `Episode ${n}`,
+            videoUrl: "",
+            duration: r.episodeDuration ?? 24,
+            thumbnail: s.bannerImage,
+            links: [],
+            releasedAt: null,
+          });
+        }
+      }
+      episodes.push(...[...byNum.values()].sort((a, b) => a.episodeNumber - b.episodeNumber));
+    }
+
+    return {
+      ...summary,
+      links: r.links.map((l) => ({ provider: l.provider, url: l.url })),
+      episodes,
     };
   },
   ["anime"],
