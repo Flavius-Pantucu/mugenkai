@@ -17,8 +17,9 @@ import {
   ListVideo,
   Settings,
   Captions,
-  PictureInPicture2,
+  Languages,
   Tv,
+  PictureInPicture2,
   Check,
   Sparkles,
   Server,
@@ -147,7 +148,7 @@ export function EmbedPlayer({
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
-  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const settingsButtonRef = useRef<HTMLDivElement | null>(null);
   const settingsContentRef = useRef<HTMLDivElement | null>(null);
 
   // Playback state
@@ -161,7 +162,6 @@ export function EmbedPlayer({
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [volumeBoost, setVolumeBoost] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isTheater, setIsTheater] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [fatalError, setFatalError] = useState<string | null>(null);
@@ -250,7 +250,7 @@ export function EmbedPlayer({
   // Settings Menu
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [settingsSubMenu, setSettingsSubMenu] = useState<
-    "main" | "server" | "server-sub" | "server-dub" | "audio" | "subtitles" | "subtitle-style" | "quality" | "speed" | "boost" | "autoskip"
+    "main" | "server" | "server-sub" | "server-dub" | "language" | "subtitles" | "subtitle-style" | "quality" | "speed" | "boost" | "autoskip"
   >("main");
   const [menuHeight, setMenuHeight] = useState<number | undefined>(undefined);
   const [menuMaxHeight, setMenuMaxHeight] = useState<number | undefined>(undefined);
@@ -1506,10 +1506,6 @@ export function EmbedPlayer({
           e.preventDefault();
           toggleSubtitles();
           break;
-        case "t":
-          e.preventDefault();
-          setIsTheater((prev) => !prev);
-          break;
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -1684,10 +1680,10 @@ export function EmbedPlayer({
     return found ? found.name : "1080p";
   })();
 
-  const activeAudioLabel = (() => {
-    const found = hlsAudioTracks.find((t) => t.index === selectedAudioTrack);
+  const activeLanguageLabel = (() => {
+    const found = hlsAudioTracks.length > 1 && hlsAudioTracks.find((t) => t.index === selectedAudioTrack);
     if (found) return found.name;
-    return selectedType === "dub" ? "English Dub" : "Original";
+    return selectedType === "dub" ? "English (Dub)" : "Japanese (Sub)";
   })();
 
   const getSourceProvider = useCallback((src: VideoSourceData) => {
@@ -2007,6 +2003,24 @@ export function EmbedPlayer({
   useEffect(() => {
     fallbackRef.current = handleFallbackToNextServer;
   }, [handleFallbackToNextServer]);
+
+  const handleSelectLanguage = (type: "sub" | "dub") => {
+    if (type === selectedType) return;
+    const target = (type === "dub" ? nativeDubSources : nativeSubSources)[0];
+    if (target) handleSelectSource(target);
+    else setSelectedType(type);
+    setShowSettingsMenu(false);
+  };
+
+  // Opens the settings card straight at a sub-menu; a second click on the same button closes it.
+  const toggleMenuAt = (sub: "subtitles" | "language") => {
+    if (showSettingsMenu && settingsSubMenu === sub) {
+      setShowSettingsMenu(false);
+    } else {
+      setSettingsSubMenu(sub);
+      setShowSettingsMenu(true);
+    }
+  };
 
   // Current player state snapshot
   const getPlayerState = useCallback(() => {
@@ -2906,7 +2920,7 @@ export function EmbedPlayer({
           </div>
 
           {/* Right Controls: Unified Apple Liquid Glass Pill Container */}
-          <div className="flex items-center h-10 sm:h-10.5 px-1.5 py-1 rounded-full bg-zinc-950/65 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_40px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.22)] gap-1">
+          <div ref={settingsButtonRef} className="flex items-center h-10 sm:h-10.5 px-1.5 py-1 rounded-full bg-zinc-950/65 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_40px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.22)] gap-1">
             {/* Picture in Picture */}
             <button
               type="button"
@@ -2917,12 +2931,15 @@ export function EmbedPlayer({
               <PictureInPicture2 className="w-4 h-4 shrink-0 transition-all duration-200 group-hover/btn:drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
             </button>
 
-            {/* Subtitles Toggle Button */}
+            {/* Subtitles Menu Button */}
             <button
               type="button"
-              onClick={toggleSubtitles}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleMenuAt("subtitles");
+              }}
               className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-full inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation group/btn shrink-0"
-              title={activeSubtitleTrack !== null ? "Turn off subtitles (C)" : "Turn on subtitles (C)"}
+              title="Subtitles (C to toggle)"
             >
               <Captions
                 className={cn(
@@ -2934,28 +2951,28 @@ export function EmbedPlayer({
               />
             </button>
 
-            {/* Theater Mode Toggle */}
-            {!isFullscreen && (
-              <button
-                type="button"
-                onClick={() => setIsTheater(!isTheater)}
-                className="hidden md:inline-flex w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-full items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation group/btn shrink-0"
-                title="Theater mode (T)"
-              >
-                <Tv
-                  className={cn(
-                    "w-3.5 h-3.5 shrink-0 -translate-y-[1px] transition-all duration-200",
-                    isTheater
-                      ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.95)]"
-                      : "text-zinc-400 group-hover/btn:text-white group-hover/btn:drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
-                  )}
-                />
-              </button>
-            )}
+            {/* Language Menu Button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleMenuAt("language");
+              }}
+              className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-full inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation group/btn shrink-0"
+              title={`Language: ${activeLanguageLabel}`}
+            >
+              <Languages
+                className={cn(
+                  "w-4 h-4 shrink-0 transition-all duration-200",
+                  showSettingsMenu && settingsSubMenu === "language"
+                    ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.95)]"
+                    : "text-zinc-400 group-hover/btn:text-white group-hover/btn:drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
+                )}
+              />
+            </button>
 
             {/* Settings Toggle Button */}
             <button
-              ref={settingsButtonRef}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -3040,25 +3057,23 @@ export function EmbedPlayer({
                   </div>
                 </button>
 
-                {/* Audio Track (when HLS stream provides multiple audio tracks, e.g. Native / JPN / ENG) */}
-                {hlsAudioTracks.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setSettingsSubMenu("audio")}
-                    className="w-full flex items-center justify-between p-1.5 rounded-xl hover:bg-white/[0.08] active:bg-white/[0.12] transition-colors group cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-6 h-6 rounded-lg bg-white/[0.08] flex items-center justify-center text-zinc-300 group-hover:text-white transition-colors text-[9px] font-bold font-mono">
-                        AUD
-                      </div>
-                      <span className="text-[11px] font-semibold text-white">Audio</span>
+                {/* Language (Sub / Dub, plus stream audio tracks when present) */}
+                <button
+                  type="button"
+                  onClick={() => setSettingsSubMenu("language")}
+                  className="w-full flex items-center justify-between p-1.5 rounded-xl hover:bg-white/[0.08] active:bg-white/[0.12] transition-colors group cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-6 h-6 rounded-lg bg-white/[0.08] flex items-center justify-center text-zinc-300 group-hover:text-white transition-colors">
+                      <Languages className="w-3 h-3" />
                     </div>
-                    <div className="flex items-center gap-1 text-[11px] text-zinc-400 group-hover:text-zinc-200">
-                      <span className="truncate max-w-[95px] font-medium">{activeAudioLabel}</span>
-                      <ChevronRight className="w-3 h-3 text-zinc-400" />
-                    </div>
-                  </button>
-                )}
+                    <span className="text-[11px] font-semibold text-white">Language</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] text-zinc-400 group-hover:text-zinc-200">
+                    <span className="truncate max-w-[95px] font-medium">{activeLanguageLabel}</span>
+                    <ChevronRight className="w-3 h-3 text-zinc-400" />
+                  </div>
+                </button>
 
                 {/* 2. Subtitles */}
                 <button
@@ -3648,8 +3663,8 @@ export function EmbedPlayer({
               </div>
             )}
 
-            {/* Sub-menu: Audio Track */}
-            {settingsSubMenu === "audio" && (
+            {/* Sub-menu: Language */}
+            {settingsSubMenu === "language" && (
               <div className="animate-in fade-in slide-in-from-right-3 duration-200">
                 <div className="flex items-center gap-2 pb-2 border-b border-white/10 mb-1.5">
                   <button
@@ -3659,36 +3674,71 @@ export function EmbedPlayer({
                   >
                     <ChevronLeft className="w-3.5 h-3.5 -translate-x-[0.5px]" />
                   </button>
-                  <span className="text-[11px] font-semibold text-white">Audio</span>
+                  <span className="text-[11px] font-semibold text-white">Language</span>
                 </div>
 
                 <div className="space-y-0.5 max-h-52 overflow-y-auto pr-1.5 player-menu-scrollbar">
-                  {hlsAudioTracks.map((track) => {
-                    const isSelected = selectedAudioTrack === track.index;
-                    return isSelected ? (
+                  {([
+                    { type: "sub", label: "Japanese (Sub)", count: nativeSubSources.length },
+                    { type: "dub", label: "English (Dub)", count: nativeDubSources.length },
+                  ] as const).map((opt) =>
+                    selectedType === opt.type ? (
                       <div
-                        key={track.index}
-                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/10 text-[11px] font-semibold text-white shadow-sm"
+                        key={opt.type}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[11px] font-semibold text-white shadow-sm"
                       >
                         <div className="flex items-center gap-2">
                           <Check className="w-3.5 h-3.5 text-white shrink-0" />
-                          <span>{track.name}</span>
+                          <span>{opt.label}</span>
                         </div>
                       </div>
                     ) : (
                       <button
-                        key={track.index}
+                        key={opt.type}
                         type="button"
-                        onClick={() => {
-                          handleSelectAudioTrack(track.index);
-                          setShowSettingsMenu(false);
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer"
+                        disabled={opt.count === 0}
+                        onClick={() => handleSelectLanguage(opt.type)}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-zinc-400"
                       >
-                        <span>{track.name}</span>
+                        <span>{opt.label}</span>
+                        {opt.count === 0 && <span className="text-[10px]">Unavailable</span>}
                       </button>
-                    );
-                  })}
+                    )
+                  )}
+
+                  {hlsAudioTracks.length > 1 && (
+                    <>
+                      <div className="px-2.5 pt-2 pb-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                        Audio track
+                      </div>
+                      {hlsAudioTracks.map((track) => {
+                        const isSelected = selectedAudioTrack === track.index;
+                        return isSelected ? (
+                          <div
+                            key={track.index}
+                            className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[11px] font-semibold text-white shadow-sm"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                              <span>{track.name}</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            key={track.index}
+                            type="button"
+                            onClick={() => {
+                              handleSelectAudioTrack(track.index);
+                              setShowSettingsMenu(false);
+                            }}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer"
+                          >
+                            <span>{track.name}</span>
+                          </button>
+                        );
+                      })}
+                    </>
+                  )}
                 </div>
               </div>
             )}

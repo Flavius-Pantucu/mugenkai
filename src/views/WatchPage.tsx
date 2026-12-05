@@ -87,12 +87,8 @@ export function WatchPage({
   const [playing, setPlaying] = useState<ServerId | null>(null);
   const [reloads, setReloads] = useState(0);
   const { audio: localAudio, autoSkip, autoNext } = prefsStore.useValue();
-  const [audioOverride, setAudioOverride] = useState<"sub" | "dub" | null>(null);
-  const audio = audioOverride ?? (user ? user.preferredAudio : localAudio);
-  const setAudio = (a: "sub" | "dub") => {
-    setAudioOverride(a);
-    setPref({ audio: a });
-  };
+  // Initial language only; switching happens inside the player's Language menu.
+  const audio = user ? user.preferredAudio : localAudio;
   const searchParams = useSearchParams();
   // Where playback starts: a shared ?t= link, else where this episode was left. Resolved after
   // hydration (saved progress isn't known on the server), and only once per episode: changing the
@@ -177,15 +173,6 @@ export function WatchPage({
 
     return opts;
   }, [anime.seasons, anime.title, franchiseSeasons]);
-
-  // Sync audio with server (zuri is sub-only)
-  const handleAudioChange = (newAudio: "sub" | "dub") => {
-    setPlaying(null);
-    setAudio(newAudio);
-    if (newAudio === "dub" && (server === "zuri" || server === "sora")) {
-      setServer("yuri");
-    }
-  };
 
   // Embedded through the local AniFlow embed route
   const streamUrl =
@@ -398,35 +385,8 @@ export function WatchPage({
                     })}
                   </div>
 
-                  {/* Audio Toggle (SUB / DUB) & Auto-Skip */}
+                  {/* Auto-Skip & Auto-Next */}
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <div className="inline-flex rounded-lg bg-black/40 p-1 ring-1 ring-white/10">
-                      <button
-                        type="button"
-                        onClick={() => handleAudioChange("sub")}
-                        className={cn(
-                          "rounded px-2.5 py-1 font-semibold transition-all cursor-pointer",
-                          audio === "sub"
-                            ? "bg-primary text-primary-foreground shadow"
-                            : "text-zinc-400 hover:text-white",
-                        )}
-                      >
-                        SUB
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAudioChange("dub")}
-                        className={cn(
-                          "rounded px-2.5 py-1 font-semibold transition-all cursor-pointer",
-                          audio === "dub"
-                            ? "bg-primary text-primary-foreground shadow"
-                            : "text-zinc-400 hover:text-white",
-                        )}
-                      >
-                        DUB
-                      </button>
-                    </div>
-
                     <button
                       type="button"
                       onClick={() => setPref({ autoSkip: !autoSkip })}
