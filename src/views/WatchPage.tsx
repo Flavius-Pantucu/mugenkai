@@ -432,7 +432,7 @@ export function WatchPage({
                   </div>
 
                   {/* Auto-Skip, Auto-Next, Share */}
-                  <div className="flex items-center gap-0.5 rounded-full bg-black/30 p-0.5 ring-1 ring-white/10 text-xs">
+                  <div className="flex items-center gap-1 rounded-full bg-black/30 p-1 ring-1 ring-white/10 text-xs">
                     {[
                       { on: autoSkip, toggle: () => setPref({ autoSkip: !autoSkip }), icon: Sparkles, label: "Auto-skip", tip: "Automatically skip intro/outro themes" },
                       { on: autoNext, toggle: () => setPref({ autoNext: !autoNext }), icon: SkipForward, label: "Autoplay", tip: "Automatically play the next episode when this one ends" },
@@ -444,11 +444,11 @@ export function WatchPage({
                         aria-pressed={on}
                         title={tip}
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium transition-colors cursor-pointer",
+                          "inline-flex h-6 items-center gap-1.5 rounded-full px-3 font-medium transition-colors cursor-pointer",
                           on ? "bg-lagoon-500/20 text-lagoon-200" : "text-zinc-500 hover:text-zinc-200",
                         )}
                       >
-                        <Icon className="size-3" />
+                        <Icon className="size-3.5" />
                         {label}
                       </button>
                     ))}
@@ -458,7 +458,7 @@ export function WatchPage({
                       onClick={share}
                       aria-label="Share"
                       title="Share a link that starts at the current moment"
-                      className="inline-flex size-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/5 hover:text-white cursor-pointer"
+                      className="inline-flex h-6 items-center justify-center rounded-full px-3 text-zinc-400 transition-colors hover:bg-white/5 hover:text-white cursor-pointer"
                     >
                       <Share2 className="size-3.5" />
                     </button>
