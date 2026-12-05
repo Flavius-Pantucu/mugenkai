@@ -31,6 +31,7 @@ const DEMO_USER: UserProfile = {
   role: "ADMIN",
   matureContent: false,
   notifications: true,
+  preferredAudio: "sub",
 };
 
 const fakeLatency = () => new Promise((r) => setTimeout(r, 600));

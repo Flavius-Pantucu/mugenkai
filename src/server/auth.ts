@@ -72,5 +72,6 @@ export function toProfile(u: User): UserProfile {
     role: u.role,
     matureContent: u.matureContent,
     notifications: u.notifications,
+    preferredAudio: u.preferredAudio === "dub" ? "dub" : "sub",
   };
 }

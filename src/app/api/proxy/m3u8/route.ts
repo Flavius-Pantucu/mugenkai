@@ -244,8 +244,8 @@ export async function GET(request: NextRequest) {
             });
           }
 
-          const isEng = /NAME="English"/i.test(audioLine) || /LANGUAGE="eng?"/i.test(audioLine);
-          const isJpn = /NAME="Native"/i.test(audioLine) || /LANGUAGE="jp[an]?"/i.test(audioLine);
+          const isEng = /NAME="(English|ENG)"/i.test(audioLine) || /LANGUAGE="(eng?|en)"/i.test(audioLine);
+          const isJpn = /NAME="(Native|Japanese|JPN)"/i.test(audioLine) || /LANGUAGE="(jp[an]?|ja)"/i.test(audioLine);
 
           if (audio === "dub") {
             if (isEng) {

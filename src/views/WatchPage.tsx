@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { CommentSection } from "@/components/CommentSection";
+import { useAuth } from "@/context/AuthContext";
 
 import type { Anime } from "@/data/schema";
 import type { FranchiseSeason } from "@/server/details";
@@ -79,13 +80,19 @@ export function WatchPage({
 }) {
   const router = useRouter();
   const progress = useProgress();
+  const { user, isLoading: authLoading } = useAuth();
 
   const [server, setServer] = useState<ServerId>("yuri");
   // What the player reports it is actually playing; it can switch servers on its own (menu or failover).
   const [playing, setPlaying] = useState<ServerId | null>(null);
   const [reloads, setReloads] = useState(0);
-  const { audio, autoSkip, autoNext } = prefsStore.useValue();
-  const setAudio = (a: "sub" | "dub") => setPref({ audio: a });
+  const { audio: localAudio, autoSkip, autoNext } = prefsStore.useValue();
+  const [audioOverride, setAudioOverride] = useState<"sub" | "dub" | null>(null);
+  const audio = audioOverride ?? (user ? user.preferredAudio : localAudio);
+  const setAudio = (a: "sub" | "dub") => {
+    setAudioOverride(a);
+    setPref({ audio: a });
+  };
   const searchParams = useSearchParams();
   // Where playback starts: a shared ?t= link, else where this episode was left. Resolved after
   // hydration (saved progress isn't known on the server), and only once per episode: changing the
@@ -182,7 +189,7 @@ export function WatchPage({
 
   // Embedded through the local AniFlow embed route
   const streamUrl =
-    season && startAt !== null
+    !authLoading && season && startAt !== null
       ? `/embed/ani/${season.id}/${episode.episodeNumber}/${audio}?server=${server}&autoskipIntro=${autoSkip ? 1 : 0}&autoskipOutro=${autoSkip ? 1 : 0}&startAt=${startAt}`
       : null;
 

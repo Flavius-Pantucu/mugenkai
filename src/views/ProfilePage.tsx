@@ -320,7 +320,15 @@ function SettingsForm({ user }: { user: UserProfile }) {
   const { updateProfile, backend } = useAuth();
   const form = useForm<ProfileSettingsInput>({
     resolver: zodResolver(ProfileSettingsSchema),
-    defaultValues: { username: user.username, email: user.email, bio: user.bio, matureContent: user.matureContent, notifications: user.notifications, currentPassword: "" },
+    defaultValues: {
+      username: user.username,
+      email: user.email,
+      bio: user.bio,
+      matureContent: user.matureContent,
+      notifications: user.notifications,
+      preferredAudio: user.preferredAudio,
+      currentPassword: "",
+    },
   });
   const emailChanged = backend && form.watch("email").trim().toLowerCase() !== user.email;
   const save = ({ currentPassword, ...values }: ProfileSettingsInput) =>
@@ -419,6 +427,37 @@ function SettingsForm({ user }: { user: UserProfile }) {
             )}
           />
         ))}
+
+        <FormField
+          control={form.control}
+          name="preferredAudio"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-center justify-between gap-4 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+              <div className="space-y-0.5">
+                <FormLabel className="text-white">Default audio</FormLabel>
+                <FormDescription>Start episodes in Sub or Dub (plays default Sub if Dub isn&apos;t available)</FormDescription>
+              </div>
+              <FormControl>
+                <div className="inline-flex shrink-0 rounded-lg bg-black/40 p-1 ring-1 ring-white/10">
+                  {(["sub", "dub"] as const).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => field.onChange(opt)}
+                      className={`rounded px-3 py-1 text-xs font-semibold uppercase transition-all cursor-pointer ${
+                        (field.value ?? "sub") === opt
+                          ? "bg-primary text-primary-foreground shadow"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </FormControl>
+            </FormItem>
+          )}
+        />
 
         <Button type="submit" size="lg">
           Save changes

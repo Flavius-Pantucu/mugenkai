@@ -180,6 +180,8 @@ export function EmbedPlayer({
   // HLS & Qualities
   const [hlsLevels, setHlsLevels] = useState<{ index: number; name: string; height: number }[]>([]);
   const [selectedHlsLevel, setSelectedHlsLevel] = useState<number>(-1);
+  const [hlsAudioTracks, setHlsAudioTracks] = useState<{ index: number; name: string; lang?: string }[]>([]);
+  const [selectedAudioTrack, setSelectedAudioTrack] = useState<number>(-1);
 
   // Subtitles
   const [allAvailableSubtitles, setAllAvailableSubtitles] = useState<SubtitleTrack[]>([]);
@@ -248,7 +250,7 @@ export function EmbedPlayer({
   // Settings Menu
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [settingsSubMenu, setSettingsSubMenu] = useState<
-    "main" | "server" | "server-sub" | "server-dub" | "subtitles" | "subtitle-style" | "quality" | "speed" | "boost" | "autoskip"
+    "main" | "server" | "server-sub" | "server-dub" | "audio" | "subtitles" | "subtitle-style" | "quality" | "speed" | "boost" | "autoskip"
   >("main");
   const [menuHeight, setMenuHeight] = useState<number | undefined>(undefined);
   const [menuMaxHeight, setMenuMaxHeight] = useState<number | undefined>(undefined);
@@ -712,6 +714,8 @@ export function EmbedPlayer({
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
+    setHlsAudioTracks([]);
+    setSelectedAudioTrack(-1);
 
     const startPos = preserveTimeRef.current || startAt || 0;
     let networkRetryCount = 0;
@@ -744,6 +748,16 @@ export function EmbedPlayer({
       hls.loadSource(streamUrl);
       hls.attachMedia(video);
 
+      const syncAudioTracks = () => {
+        const tracks = (hls.audioTracks || []).map((t, index) => ({
+          index,
+          name: t.name || t.lang?.toUpperCase() || `Track ${index + 1}`,
+          lang: t.lang,
+        }));
+        setHlsAudioTracks(tracks);
+        setSelectedAudioTrack(hls.audioTrack);
+      };
+
       hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
         setIsLoading(false);
         networkRetryCount = 0;
@@ -754,6 +768,7 @@ export function EmbedPlayer({
           height: lvl.height || 0,
         }));
         setHlsLevels(levels);
+        syncAudioTracks();
 
         if (startPos > 0) {
           video.currentTime = startPos;
@@ -762,6 +777,14 @@ export function EmbedPlayer({
         video.play().catch(() => {
           setIsPlaying(false);
         });
+      });
+
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+        syncAudioTracks();
+      });
+
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_, data) => {
+        setSelectedAudioTrack(data.id);
       });
 
       hls.on(Hls.Events.BUFFER_APPENDED, () => {
@@ -1296,6 +1319,15 @@ export function EmbedPlayer({
     }
   };
 
+  const handleSelectAudioTrack = (trackIndex: number) => {
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = trackIndex;
+      setSelectedAudioTrack(trackIndex);
+      const track = hlsAudioTracks.find((t) => t.index === trackIndex);
+      showToast("success", `Audio: ${track ? track.name : `Track ${trackIndex + 1}`}`);
+    }
+  };
+
   // Mobile touch handler: Smart single-tap controls toggle & double-tap seek
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     lastTouchTimeRef.current = Date.now();
@@ -1650,6 +1682,12 @@ export function EmbedPlayer({
     }
     const found = hlsLevels.find((l) => l.index === selectedHlsLevel);
     return found ? found.name : "1080p";
+  })();
+
+  const activeAudioLabel = (() => {
+    const found = hlsAudioTracks.find((t) => t.index === selectedAudioTrack);
+    if (found) return found.name;
+    return selectedType === "dub" ? "English Dub" : "Original";
   })();
 
   const getSourceProvider = useCallback((src: VideoSourceData) => {
@@ -3002,6 +3040,26 @@ export function EmbedPlayer({
                   </div>
                 </button>
 
+                {/* Audio Track (when HLS stream provides multiple audio tracks, e.g. Native / JPN / ENG) */}
+                {hlsAudioTracks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSubMenu("audio")}
+                    className="w-full flex items-center justify-between p-1.5 rounded-xl hover:bg-white/[0.08] active:bg-white/[0.12] transition-colors group cursor-pointer text-left"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-6 h-6 rounded-lg bg-white/[0.08] flex items-center justify-center text-zinc-300 group-hover:text-white transition-colors text-[9px] font-bold font-mono">
+                        AUD
+                      </div>
+                      <span className="text-[11px] font-semibold text-white">Audio</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-[11px] text-zinc-400 group-hover:text-zinc-200">
+                      <span className="truncate max-w-[95px] font-medium">{activeAudioLabel}</span>
+                      <ChevronRight className="w-3 h-3 text-zinc-400" />
+                    </div>
+                  </button>
+                )}
+
                 {/* 2. Subtitles */}
                 <button
                   type="button"
@@ -3586,6 +3644,51 @@ export function EmbedPlayer({
                       ))}
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Sub-menu: Audio Track */}
+            {settingsSubMenu === "audio" && (
+              <div className="animate-in fade-in slide-in-from-right-3 duration-200">
+                <div className="flex items-center gap-2 pb-2 border-b border-white/10 mb-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSubMenu("main")}
+                    className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-zinc-300 hover:text-white transition-all cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5 -translate-x-[0.5px]" />
+                  </button>
+                  <span className="text-[11px] font-semibold text-white">Audio</span>
+                </div>
+
+                <div className="space-y-0.5 max-h-52 overflow-y-auto pr-1.5 player-menu-scrollbar">
+                  {hlsAudioTracks.map((track) => {
+                    const isSelected = selectedAudioTrack === track.index;
+                    return isSelected ? (
+                      <div
+                        key={track.index}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/10 text-[11px] font-semibold text-white shadow-sm"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                          <span>{track.name}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        key={track.index}
+                        type="button"
+                        onClick={() => {
+                          handleSelectAudioTrack(track.index);
+                          setShowSettingsMenu(false);
+                        }}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer"
+                      >
+                        <span>{track.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

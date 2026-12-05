@@ -115,6 +115,7 @@ export const UserProfileSchema = z.object({
   role: z.enum(["USER", "ADMIN"]),
   matureContent: z.boolean(),
   notifications: z.boolean(),
+  preferredAudio: z.enum(["sub", "dub"]).default("sub"),
 });
 
 // Forms (validated client-side now, and by the API once it exists).
@@ -144,7 +145,14 @@ export const RegisterSchema = z
 
 // Avatars are AniList character portraits only, so users can't point everyone's browser at arbitrary URLs.
 export const AVATAR_PREFIX = "https://s4.anilist.co/file/anilistcdn/character/";
-export const ProfileSettingsSchema = UserProfileSchema.pick({ username: true, email: true, bio: true, matureContent: true, notifications: true }).extend({
+export const ProfileSettingsSchema = UserProfileSchema.pick({
+  username: true,
+  email: true,
+  bio: true,
+  matureContent: true,
+  notifications: true,
+}).extend({
+  preferredAudio: z.enum(["sub", "dub"]).optional(),
   avatarUrl: z
     .url()
     .refine((u) => u.startsWith(AVATAR_PREFIX), "Pick an avatar from the character list")

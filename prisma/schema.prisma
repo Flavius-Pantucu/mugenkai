@@ -45,8 +45,9 @@ model User {
   role          Role     @default(USER)
   avatarUrl     String?
   bio           String   @default("")
-  matureContent Boolean   @default(false)
-  notifications Boolean   @default(true)
+  matureContent  Boolean   @default(false)
+  notifications  Boolean   @default(true)
+  preferredAudio String    @default("sub")
   bannedAt      DateTime?
   banReason     String?
   mutedUntil    DateTime?

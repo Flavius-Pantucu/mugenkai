@@ -42,8 +42,8 @@ export function AvatarPicker({ user, series, open, onOpenChange }: { user: UserP
   const choose = async (avatarUrl: string | null) => {
     setSaving(avatarUrl ?? "remove");
     try {
-      const { username, email, bio, matureContent, notifications } = user;
-      await updateProfile({ username, email, bio, matureContent, notifications, avatarUrl });
+      const { username, email, bio, matureContent, notifications, preferredAudio } = user;
+      await updateProfile({ username, email, bio, matureContent, notifications, preferredAudio, avatarUrl });
       toast.success(avatarUrl ? "Avatar updated" : "Avatar removed");
       onOpenChange(false);
       setPicked(null);
