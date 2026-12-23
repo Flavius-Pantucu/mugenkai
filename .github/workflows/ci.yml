@@ -1,8 +1,14 @@
 name: CI
+# Same flow as morfo: feature branches -> develop (checks only) -> accept (staging) -> main (production).
 on:
   push:
-    branches: [main, accept]
+    branches: [develop, accept, main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a branch supersedes its running checks; deploys (build.yml) are never cancelled.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/accept' && github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -23,7 +29,7 @@ jobs:
   # accept deploys staging, main deploys production (build.yml: image to GHCR, tag into the infra repo).
   deploy:
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref_name == 'accept' || github.ref_name == 'main')
     permissions:
       contents: read
       packages: write
