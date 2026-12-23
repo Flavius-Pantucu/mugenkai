@@ -32,7 +32,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # The commit SHA: next.config.mjs deploymentId, for rolling updates across replicas.
 ARG DEPLOYMENT_ID
-ENV DEPLOYMENT_ID=$DEPLOYMENT_ID
+# Inlined into the browser bundle, so each environment builds its own image.
+ARG NEXT_PUBLIC_APP_ENV
+ARG NEXT_PUBLIC_SENTRY_DSN
+ENV DEPLOYMENT_ID=$DEPLOYMENT_ID \
+    NEXT_PUBLIC_APP_ENV=$NEXT_PUBLIC_APP_ENV \
+    NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 # Without a DATABASE_URL the app is in demo mode and Next would prerender the catalog
 # pages with the bundled demo data. A URL that is never reached keeps them dynamic.
 RUN DATABASE_URL=postgresql://build:build@127.0.0.1:1/build pnpm build

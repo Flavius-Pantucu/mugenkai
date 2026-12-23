@@ -48,6 +48,7 @@
     "@hookform/resolvers": "^7.0.7",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "^7.10.1",
+    "@sentry/nextjs": "^10.46.0",
     "anime-sdk": "^1.1.0",
     "axios": "^1.21.1",
     "cheerio": "^1.2.0",
