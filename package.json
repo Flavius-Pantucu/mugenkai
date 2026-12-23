@@ -46,6 +46,7 @@
   "dependencies": {
     "@consumet/extensions": "^1.8.8",
     "@hookform/resolvers": "^7.0.7",
+    "@next/third-parties": "^16.4.6",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "^7.10.1",
     "@sentry/nextjs": "^10.46.0",

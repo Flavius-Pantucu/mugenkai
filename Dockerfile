@@ -35,9 +35,11 @@ ARG DEPLOYMENT_ID
 # Inlined into the browser bundle, so each environment builds its own image.
 ARG NEXT_PUBLIC_APP_ENV
 ARG NEXT_PUBLIC_SENTRY_DSN
+ARG NEXT_PUBLIC_GA_ID
 ENV DEPLOYMENT_ID=$DEPLOYMENT_ID \
     NEXT_PUBLIC_APP_ENV=$NEXT_PUBLIC_APP_ENV \
-    NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
+    NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
+    NEXT_PUBLIC_GA_ID=$NEXT_PUBLIC_GA_ID
 # Without a DATABASE_URL the app is in demo mode and Next would prerender the catalog
 # pages with the bundled demo data. A URL that is never reached keeps them dynamic.
 RUN DATABASE_URL=postgresql://build:build@127.0.0.1:1/build pnpm build

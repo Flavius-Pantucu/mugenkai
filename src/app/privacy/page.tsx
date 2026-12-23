@@ -15,6 +15,13 @@ export default function PrivacyPage() {
         <p className="text-zinc-400">
           Session tokens are stored in HttpOnly cookies and hashed in our database. We do not sell personal data or share it with third-party advertisers.
         </p>
+        <h2 className="pt-2 text-lg font-semibold text-white">Analytics</h2>
+        <p>
+          If you accept analytics cookies, we use Google Analytics to count page views and see how the site is used. Google Analytics sets cookies
+          (<code>_ga</code>, <code>_ga_*</code>) and receives your IP address, browser details and the pages you visit; Google processes this data under its
+          own privacy policy. Nothing is loaded if you decline or haven't chosen yet. You can change your choice at any time with &ldquo;Cookie settings&rdquo;
+          at the bottom of every page, which also removes the analytics cookies.
+        </p>
       </div>
       <Footer />
     </div>

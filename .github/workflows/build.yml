@@ -9,7 +9,7 @@ name: Build image
 # redeploy a commit.
 #
 # Per GitHub Environment (Settings → Environments → staging | production):
-#   variables  NEXT_PUBLIC_APP_ENV, NEXT_PUBLIC_SENTRY_DSN (GlitchTip, browser). Every
+#   variables  NEXT_PUBLIC_APP_ENV, NEXT_PUBLIC_SENTRY_DSN (GlitchTip, browser), NEXT_PUBLIC_GA_ID (production only). Every
 #              NEXT_PUBLIC_* is baked in at build time: list it under build-args below
 #              and as an ARG in the Dockerfile.
 #   secret     INFRA_REPO_TOKEN (or once at repository level)
@@ -84,6 +84,7 @@ jobs:
             DEPLOYMENT_ID=${{ github.sha }}
             NEXT_PUBLIC_APP_ENV=${{ vars.NEXT_PUBLIC_APP_ENV }}
             NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+            NEXT_PUBLIC_GA_ID=${{ vars.NEXT_PUBLIC_GA_ID }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

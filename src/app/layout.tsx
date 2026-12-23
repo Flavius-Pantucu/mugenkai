@@ -5,6 +5,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { SiteConfigProvider } from "@/context/SiteConfigContext";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { Navbar } from "@/components/Navbar";
+import { Analytics } from "@/components/Analytics";
 import { CustomCursor } from "@/components/CustomCursor";
 import { NavigationProgressBar } from "@/components/NavigationProgressBar";
 import { Toaster } from "@/components/ui/sonner";
@@ -46,6 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <main>{children}</main>
               </div>
               <Toaster position="bottom-right" />
+              <Analytics />
             </TooltipProvider>
           </AuthProvider>
         </SiteConfigProvider>

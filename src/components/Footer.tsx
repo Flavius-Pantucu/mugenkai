@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useSiteConfig } from "@/context/SiteConfigContext";
 import { LogoMark } from "./Logo";
+import { CookieSettingsButton } from "./Analytics";
 
 const defaultColumns = [
   {
@@ -65,7 +66,10 @@ export function Footer() {
         <Separator className="mt-10 bg-white/5" />
         <div className="flex flex-col items-center justify-between gap-3 pt-6 sm:flex-row">
           <p className="text-center text-xs text-zinc-600 sm:text-left">{cfg.footerCopyright}</p>
-          <CursorToggle />
+          <div className="flex items-center gap-4">
+            <CookieSettingsButton />
+            <CursorToggle />
+          </div>
         </div>
       </div>
     </footer>
