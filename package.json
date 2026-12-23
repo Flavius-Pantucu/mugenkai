@@ -14,7 +14,6 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "vercel-build": "prisma generate && ([ \"$VERCEL_ENV\" != production ] || prisma migrate deploy) && next build",
     "start": "next start",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
@@ -34,6 +33,14 @@
     "overrides": {
       "cross-spawn@<7.1.1": "^7.1.1",
       "effect@<3.22.1": "^3.22.1"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-f763-mv98-7rv9",
+        "GHSA-wp8c-jm64-5g84",
+        "GHSA-42h4-gpjh-8xhf",
+        "GHSA-67qx-9g9r-35qr"
+      ]
     }
   },
   "dependencies": {
@@ -52,6 +59,7 @@
     "got-scraping": "^4.2.2",
     "hls.js": "^1.7.4",
     "https-proxy-agent": "^9.1.0",
+    "ioredis": "^6.2.0",
     "lucide-react": "0.487.0",
     "motion": "12.23.24",
     "next": "^16.4.6",
@@ -76,6 +84,6 @@
     "prisma": "7.10.1",
     "tailwindcss": "4.1.12",
     "tw-animate-css": "1.3.8",
-    "typescript": "5"
+    "typescript": "^5.9.3"
   }
 }

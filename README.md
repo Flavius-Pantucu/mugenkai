@@ -1,12 +1,12 @@
 # Mugenkai
 
-Anime and manga discovery, tracking and discussion. One Next.js app (App Router) with its own API routes and a PostgreSQL database, deployed on Vercel.
+Anime and manga discovery, tracking and discussion. One Next.js app (App Router) with its own API routes, PostgreSQL and Redis, running on the home k3s cluster (Argo CD, from `~/infra`).
 
 The catalog fills itself: scheduled jobs pull the most popular anime (every season, every episode, official streaming links) from AniList, with episode titles and thumbnails AniList lacks filled in from Kitsu, and manga chapters from MangaDex. Episodes link out to where they stream officially (Crunchyroll, Netflix, …); manga chapters are read in-app from MangaDex, or linked to the official reader when that's where they're published.
 
 ## Stack
 
-Next.js 16, React 19, Tailwind CSS 4, shadcn/ui, zod, Prisma 7 + PostgreSQL.
+Next.js 16, React 19, Tailwind CSS 4, shadcn/ui, zod, Prisma 7 + PostgreSQL, Redis (ioredis).
 
 ## Two modes
 
@@ -20,7 +20,7 @@ Demo mode needs no setup, so the app runs before a database exists.
 
 ## Setup with a database
 
-1. Create a PostgreSQL database (Neon, Supabase, Vercel Postgres, or local). Use the *pooled* connection URL as `DATABASE_URL` on serverless, and the direct one as `DIRECT_URL` (migrations only).
+1. Point `DATABASE_URL` at a PostgreSQL database: the shared dev cluster over the tailnet (`pg-dev.zorilla-gacrux.ts.net`, see `~/infra/templates/README.md`) or a local one. `REDIS_URL` is optional locally: without it rate limits, play tickets and the Next.js cache stay in process memory.
 2. `cp .env.example .env.local` and fill it in. Every variable is explained there.
 3. Create the tables:
    ```bash
@@ -37,13 +37,14 @@ Demo mode needs no setup, so the app runs before a database exists.
 
 ## Sync jobs
 
-| Job | Schedule (`vercel.json`) | What it does |
+| Job | Schedule (CronJobs in `~/infra/apps/mugenkai/base/cronjob.yaml`) | What it does |
 |---|---|---|
 | `catalog` | daily 04:00 UTC | Top `SYNC_TOP_ANIME` anime with their whole TV season chain, episodes, real episode titles and thumbnails, official streaming links; top `SYNC_TOP_MANGA` manga. |
-| `manga` | daily 04:30 UTC | Maps each manga to MangaDex (exact match on its AniList id) and adds new English chapters. |
-| `airing` | hourly | Re-reads franchises with a currently airing season so new episodes appear. |
+| `manga` | daily, right after `catalog` | Maps each manga to MangaDex (exact match on its AniList id) and adds new English chapters. |
+| `airing` | hourly at :15 | Re-reads franchises with a currently airing season so new episodes appear. |
+| `search` | hourly, right after `airing` | Refreshes the search index. |
 
-Each run is recorded in the `SyncState` table (last success, last error), shown on the admin page and at `/api/health`. All writes are idempotent upserts keyed on AniList ids, so re-running a job is harmless. Vercel's Hobby plan only allows daily crons, so the hourly `airing` and `search` jobs run from `.github/workflows/cron.yml` (repo secrets `SITE_URL` and `CRON_SECRET`).
+Each run is recorded in the `SyncState` table (last success, last error), shown on the admin page and at `/api/health`. All writes are idempotent upserts keyed on AniList ids, so re-running a job is harmless.
 
 ## API
 
@@ -86,6 +87,8 @@ pnpm db:deploy      # apply migrations (production)
 pnpm db:studio      # browse the database
 ```
 
-## Deploy (Vercel)
+## Deploy
 
-Import the repo, framework preset Next.js. Add the variables from `.env.example` in Project → Settings → Environment Variables. Production deploys run `prisma migrate deploy` automatically (the `vercel-build` script; preview deploys skip it), so set `DIRECT_URL` there too. After the first deploy, trigger the `catalog` and `manga` jobs once.
+Pushes to `accept` deploy **staging** (`https://mugenkai-staging.zorilla-gacrux.ts.net`, tailnet only), pushes to `main` deploy **production** (`https://mugenkai.flaviuspantucu.com`, through the Cloudflare Tunnel). After the checks pass, `ci.yml` calls `build.yml`. That workflow builds the image (`Dockerfile`), pushes it to GHCR and writes the new tag into the infra repo, and Argo CD rolls it out. Before each rollout a PreSync job runs `prisma migrate deploy` from the same image.
+
+Production runs 2 replicas. Anything they must agree on lives in Redis: the Next.js data cache (`cache-handler.mjs`, so `revalidateTag` after a sync or an admin edit reaches both pods), rate limits and play tickets. Every key starts with `mugenkai:`. Runtime variables come from the `mugenkai-env` secret in each namespace (`.env.example` lists them). The manifests live in `~/infra/apps/mugenkai/`.

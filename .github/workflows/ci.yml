@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, accept]
   pull_request:
 
 jobs:
@@ -19,3 +19,15 @@ jobs:
       - run: pnpm test
       - run: pnpm audit --prod --audit-level=high
       - run: pnpm build
+
+  # accept deploys staging, main deploys production (build.yml: image to GHCR, tag into the infra repo).
+  deploy:
+    needs: build
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.yml
+    with:
+      environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    secrets: inherit

@@ -3,7 +3,7 @@ import { env } from "@/server/env";
 import { HttpError, json, route } from "@/server/http";
 import { isJobName, runJob } from "@/server/sync/jobs";
 
-// Vercel Cron calls these with "Authorization: Bearer $CRON_SECRET" (see vercel.json).
+// The cluster CronJobs call these with "Authorization: Bearer $CRON_SECRET" (~/infra/apps/mugenkai/base/cronjob.yaml).
 // Run by hand: curl -H "Authorization: Bearer $CRON_SECRET" https://<host>/api/cron/catalog
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;

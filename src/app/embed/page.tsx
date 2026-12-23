@@ -1,9 +1,9 @@
 import React, { Suspense } from "react";
 import { EmbedPageClient } from "@/components/player/embed-page-client";
-import { ticketStore } from "@/lib/tickets";
+import { getTicket } from "@/lib/tickets";
 
 interface PageProps {
-  searchParams: {
+  searchParams: Promise<{
     t?: string;
     ticket?: string;
     anilistId?: string;
@@ -13,18 +13,19 @@ interface PageProps {
     server?: string;
     progress?: string;
     startAt?: string;
-  };
+  }>;
 }
 
-export default function GeneralEmbedPage({ searchParams }: PageProps) {
+export default async function GeneralEmbedPage(props: PageProps) {
+  const searchParams = await props.searchParams;
   const ticketKey = searchParams.t || searchParams.ticket;
   let anilistId: number | null = searchParams.anilistId ? parseInt(searchParams.anilistId, 10) : null;
   let malId: number | null = searchParams.malId ? parseInt(searchParams.malId, 10) : null;
   let episodeNumber: number = searchParams.episode ? parseInt(searchParams.episode, 10) : 1;
   let audio: "sub" | "dub" = (searchParams.audio === "dub" ? "dub" : "sub") as "sub" | "dub";
 
-  if (ticketKey && ticketStore.has(ticketKey)) {
-    const ticketData = ticketStore.get(ticketKey)!;
+  const ticketData = ticketKey ? await getTicket(ticketKey) : null;
+  if (ticketData) {
     if (ticketData.anilistId) anilistId = ticketData.anilistId;
     if (ticketData.malId) malId = ticketData.malId;
     episodeNumber = ticketData.episode;

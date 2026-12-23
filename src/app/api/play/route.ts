@@ -5,7 +5,7 @@ import { resolveFromAniListId, resolveFromMalId } from "@/lib/anime-resolver";
 import { resolveBuzzStream } from "@/lib/buzz";
 import { getAniSkipTimes } from "@/lib/aniskip";
 
-import { ticketStore } from "@/lib/tickets";
+import { saveTicket } from "@/lib/tickets";
 import { checkRateLimit, tooManyRequestsResponse } from "@/server/http";
 
 export const dynamic = "force-dynamic";
@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
     const startAt = body.startAt || body.progress || 0;
 
     const ticket = `vh_${Math.random().toString(36).substring(2, 10)}_${Date.now()}`;
-    ticketStore.set(ticket, {
+    await saveTicket(ticket, {
       anilistId: anilistId ? parseInt(String(anilistId), 10) : undefined,
       malId: malId ? parseInt(String(malId), 10) : undefined,
       episode,

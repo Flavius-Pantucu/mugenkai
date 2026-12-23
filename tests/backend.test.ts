@@ -6,6 +6,8 @@ import { episodeId, parseChapterId, parseEpisodeId, similarTo } from "../src/dat
 import { hashPassword, verifyPassword } from "../src/server/password.ts";
 import { parseJsLiteral } from "../src/lib/js-literal.ts";
 import { isSafePublicUrl, safeMediaType } from "../src/shared/validators.ts";
+// @ts-expect-error plain JS loaded by Next outside the bundle; no type declarations
+import CacheHandler from "../cache-handler.mjs";
 import { airedEpisodes, assignStreamingEpisodes, dropBulkDates, cleanDescription, parseChapterNumber, parseStreamingTitle, pickChapters, type MdChapter } from "../src/server/sync/parse.ts";
 
 test("AniList streaming titles map to episode number and title", () => {
@@ -156,4 +158,24 @@ test("proxied content types can't become pages on our origin", () => {
   for (const t of ["video/mp2t", "application/vnd.apple.mpegurl", "text/vtt; charset=utf-8", "audio/mp4", "image/jpeg"]) {
     assert.equal(safeMediaType(t), t);
   }
+});
+
+test("cache handler: entries survive serialization, revalidateTag drops tagged ones", async () => {
+  // No REDIS_URL in tests: the in-memory store, same serialization and tag logic as Redis.
+  const cache = new CacheHandler();
+  const page = { kind: "APP_PAGE", rscData: Buffer.from("rsc"), segmentData: new Map([["/a", Buffer.from("s")]]), headers: { "x-next-cache-tags": "catalog,_N_T_/anime" } };
+  await cache.set("page", page, {});
+  await cache.set("fetch", { kind: "FETCH", data: { body: "x" }, revalidate: 3600 }, { tags: ["site-config"] });
+
+  const hit = await cache.get("page", { kind: "APP_PAGE" });
+  assert.ok(Buffer.isBuffer(hit.value.rscData) && hit.value.segmentData instanceof Map);
+
+  await new Promise((r) => setTimeout(r, 2)); // tag time must be later than the entry's lastModified
+  await cache.revalidateTag("catalog");
+  assert.equal(await cache.get("page", { kind: "APP_PAGE" }), null);
+  assert.ok(await cache.get("fetch", { kind: "FETCH", tags: ["site-config"] }), "other tags untouched");
+
+  // revalidatePath arrives as a soft tag on the read side.
+  await cache.revalidateTag(["_N_T_/admin"]);
+  assert.equal(await cache.get("fetch", { kind: "FETCH", tags: ["site-config"], softTags: ["_N_T_/admin"] }), null);
 });

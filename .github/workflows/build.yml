@@ -1,0 +1,134 @@
+name: Build image
+
+# Builds the linux/amd64 image for one environment, pushes it to GHCR, then
+# points that environment's overlay in the infra repo at it; Argo CD deploys
+# from there.
+#
+# Called by ci.yml once the checks pass: pushes to accept deploy staging, pushes
+# to main deploy production. Can also be run by hand from the Actions tab, e.g. to
+# redeploy a commit.
+#
+# Per GitHub Environment (Settings → Environments → staging | production):
+#   variables  none today. A NEXT_PUBLIC_* the app starts reading is baked in at build
+#              time: add it under build-args below and as an ARG in the Dockerfile.
+#   secret     INFRA_REPO_TOKEN (or once at repository level)
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "staging | production"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to build for"
+        required: true
+        type: choice
+        options: [staging, production]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/flavius-pantucu/mugenkai
+  INFRA_REPO: flavius-pantucu/infra
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    # One build per environment at a time, never cancelled half-way, so the
+    # infra repo receives tag bumps in commit order.
+    concurrency:
+      group: image-${{ inputs.environment }}
+      cancel-in-progress: false
+    outputs:
+      overlay: ${{ steps.names.outputs.overlay }}
+    steps:
+      - name: Resolve names
+        id: names
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          case "$ENVIRONMENT" in
+            staging)    echo "overlay=staging" >> "$GITHUB_OUTPUT"; echo "alias=staging" >> "$GITHUB_OUTPUT" ;;
+            production) echo "overlay=prod"    >> "$GITHUB_OUTPUT"; echo "alias=prod"    >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unknown environment: $ENVIRONMENT" >&2; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          # The environment is part of the tag: NEXT_PUBLIC_* values are baked in, so the
+          # staging and prod builds of one commit are different images.
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.names.outputs.alias }}-${{ github.sha }}
+            ${{ env.IMAGE }}:${{ steps.names.outputs.alias }}
+          build-args: |
+            DEPLOYMENT_ID=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Per-environment scope: the NEXT_PUBLIC_* args differ, so the
+          # build layers do too.
+          cache-from: type=gha,scope=mugenkai-${{ inputs.environment }}
+          cache-to: type=gha,mode=max,scope=mugenkai-${{ inputs.environment }}
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the infra repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.INFRA_REPO }}
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+          path: infra
+
+      - name: Point the overlay at this image
+        working-directory: infra/apps/mugenkai/overlays/${{ needs.image.outputs.overlay }}
+        # kustomize is preinstalled on GitHub's Ubuntu runners. Rewrites every
+        # use of the image, so the Deployment and the migration Job move together.
+        run: kustomize edit set image "${IMAGE}=${IMAGE}:${{ needs.image.outputs.overlay }}-${GITHUB_SHA}"
+
+      - name: Record the new tag in the infra repo
+        working-directory: infra
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Overlay already points at ${GITHUB_SHA}"
+            exit 0
+          fi
+          git commit -m "mugenkai(${ENVIRONMENT}): deploy ${GITHUB_SHA::7}" \
+                     -m "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          # Another app's pipeline may have pushed meanwhile: rebase and retry.
+          for attempt in 1 2 3 4 5; do
+            git push && exit 0
+            sleep $((attempt * 3))
+            git pull --rebase
+          done
+          echo "Could not push to ${INFRA_REPO}" >&2
+          exit 1

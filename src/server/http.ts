@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "./db";
 import { backendEnabled, env } from "./env";
+import { redis } from "./redis";
 
 export class HttpError extends Error {
   constructor(
@@ -53,7 +54,7 @@ export async function readJson<S extends z.ZodType>(req: Request, schema: S): Pr
   return parsed.data;
 }
 
-// ─── Rate limiting (Upstash Redis when configured, bounded LRU Map fallback) ──
+// ─── Rate limiting (Redis when configured, bounded LRU Map fallback) ──
 
 const MAX_RATE_KEYS = 10_000;
 const hits = new Map<string, { count: number; resetAt: number }>();
@@ -91,47 +92,29 @@ function memoryRateLimit(key: string, limit: number, windowMs: number) {
   };
 }
 
-async function upstashRateLimit(key: string, limit: number, windowMs: number) {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-
+async function redisRateLimit(key: string, limit: number, windowMs: number) {
+  const r = redis();
+  if (!r) return null;
   const redisKey = `rl:${key}`;
   try {
-    const res = await fetch(`${url.replace(/\/$/, "")}/pipeline`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify([
-        ["INCR", redisKey],
-        ["PTTL", redisKey],
-      ]),
-      signal: AbortSignal.timeout(800),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as [{ result?: number }, { result?: number }];
-    const count = Number(data?.[0]?.result ?? 1);
-    let ttl = Number(data?.[1]?.result ?? -1);
-    if (ttl < 0) {
-      ttl = windowMs;
-      void fetch(`${url.replace(/\/$/, "")}/pexpire/${encodeURIComponent(redisKey)}/${windowMs}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(500),
-      }).catch(() => {});
-    }
+    // The window starts on the first hit: SET NX creates the counter with its expiry, INCR counts.
+    const res = await r.multi().set(redisKey, 0, "PX", windowMs, "NX").incr(redisKey).pttl(redisKey).exec();
+    if (!res || res.some(([err]) => err)) return null;
+    const count = Number(res[1][1]);
+    const ttl = Number(res[2][1]);
     return {
       ok: count <= limit,
       remaining: Math.max(0, limit - count),
-      resetAt: Date.now() + ttl,
+      resetAt: Date.now() + (ttl > 0 ? ttl : windowMs),
     };
   } catch {
     return null;
   }
 }
 
-/** Shared across serverless instances via Upstash when configured; per-instance memory otherwise. */
+/** Shared across replicas via Redis when configured; per-instance memory otherwise. */
 export async function rateLimit(key: string, limit: number, windowMs: number) {
-  const res = (await upstashRateLimit(key, limit, windowMs)) ?? memoryRateLimit(key, limit, windowMs);
+  const res = (await redisRateLimit(key, limit, windowMs)) ?? memoryRateLimit(key, limit, windowMs);
   if (!res.ok) {
     throw new HttpError(429, "rate_limited", "Too many attempts, try again in a minute");
   }
@@ -140,7 +123,7 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
 export async function checkRateLimit(req: Request, bucket: string, limit: number, windowMs: number) {
   const ip = clientIp(req);
   const key = `${bucket}:${ip}`;
-  const res = (await upstashRateLimit(key, limit, windowMs)) ?? memoryRateLimit(key, limit, windowMs);
+  const res = (await redisRateLimit(key, limit, windowMs)) ?? memoryRateLimit(key, limit, windowMs);
   const retryAfterSec = Math.max(1, Math.ceil((res.resetAt - Date.now()) / 1000));
   const headers: Record<string, string> = {
     "X-RateLimit-Limit": String(limit),
@@ -189,14 +172,14 @@ export function getCorsHeaders(req: Request, methods = "GET, HEAD, OPTIONS"): Re
 }
 
 /**
- * Only headers the platform overwrites count. Vercel sets x-real-ip / x-vercel-forwarded-for and
- * replaces any client-sent x-forwarded-for; cf-connecting-ip is NOT stripped on Vercel, so a client
- * could send a fresh value per request and get a fresh rate-limit bucket each time.
- * Behind Cloudflare or another proxy, make it set x-real-ip.
+ * Only headers a proxy overwrites count, or a client could send a fresh value per request and get a
+ * fresh rate-limit bucket each time. Public traffic reaches the cluster only through the Cloudflare
+ * Tunnel, and Cloudflare's edge always overwrites cf-connecting-ip (x-real-ip it passes through
+ * untouched, so it is not read). x-forwarded-for is the fallback for tailnet traffic (Tailscale
+ * ingress), where every client is a trusted device.
  */
 export const clientIp = (req: Request) =>
-  req.headers.get("x-real-ip") ??
-  req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ??
+  req.headers.get("cf-connecting-ip") ??
   req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
   "unknown";
 
