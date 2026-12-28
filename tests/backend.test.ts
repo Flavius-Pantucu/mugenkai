@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { episodeId, parseChapterId, parseEpisodeId, similarTo } from "../src/data/series.ts";
 import { hashPassword, verifyPassword } from "../src/server/password.ts";
 import { parseJsLiteral } from "../src/lib/js-literal.ts";
+import { turnstilePassed } from "../src/server/turnstile.ts";
 import { isSafePublicUrl, safeMediaType } from "../src/shared/validators.ts";
 // @ts-expect-error plain JS loaded by Next outside the bundle; no type declarations
 import CacheHandler from "../cache-handler.mjs";
@@ -178,4 +179,15 @@ test("cache handler: entries survive serialization, revalidateTag drops tagged o
   // revalidatePath arrives as a soft tag on the read side.
   await cache.revalidateTag(["_N_T_/admin"]);
   assert.equal(await cache.get("fetch", { kind: "FETCH", tags: ["site-config"], softTags: ["_N_T_/admin"] }), null);
+});
+
+test("Turnstile: off without a secret, refuses a missing or rejected token, fails closed", async (t) => {
+  assert.equal(await turnstilePassed(null, "unknown", undefined), true);
+  assert.equal(await turnstilePassed(null, "1.2.3.4", "s"), false);
+  const answer = t.mock.method(globalThis, "fetch", async () => Response.json({ success: true }));
+  assert.equal(await turnstilePassed("good", "1.2.3.4", "s"), true);
+  answer.mock.mockImplementation(async () => Response.json({ success: false }));
+  assert.equal(await turnstilePassed("bad", "1.2.3.4", "s"), false);
+  answer.mock.mockImplementation(async () => Promise.reject(new Error("down")));
+  await assert.rejects(turnstilePassed("any", "1.2.3.4", "s"));
 });

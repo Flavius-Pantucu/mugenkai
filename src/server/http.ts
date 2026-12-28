@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "./db";
 import { backendEnabled, env } from "./env";
 import { redis } from "./redis";
+import { turnstilePassed } from "./turnstile";
 
 export class HttpError extends Error {
   constructor(
@@ -182,6 +183,13 @@ export const clientIp = (req: Request) =>
   req.headers.get("cf-connecting-ip") ??
   req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
   "unknown";
+
+/** Refuses a request whose Turnstile token (sent by useTurnstile) is missing or bad. */
+export async function requireHuman(req: Request) {
+  if (!(await turnstilePassed(req.headers.get("x-captcha-response"), clientIp(req), env.TURNSTILE_SECRET_KEY))) {
+    throw new HttpError(403, "bot_check_failed", "The bot check failed. Try again.");
+  }
+}
 
 // ─── Security event ring buffer + throttled DB logging ──────────────────────
 

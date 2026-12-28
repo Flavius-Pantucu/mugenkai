@@ -1,7 +1,7 @@
 import { RegisterSchema } from "@/data/schema";
 import { createSession, hashPassword, toProfile } from "@/server/auth";
 import { db } from "@/server/db";
-import { clientIp, HttpError, json, rateLimit, readJson, route } from "@/server/http";
+import { clientIp, HttpError, json, rateLimit, readJson, requireHuman, route } from "@/server/http";
 import { hasPrismaCode } from "@/server/prisma-errors";
 import { getSiteConfig } from "@/server/site-config";
 
@@ -12,6 +12,7 @@ export const POST = route(async (req: Request) => {
     throw new HttpError(403, "registration_closed", "New account registration is currently closed");
   }
   const input = await readJson(req, RegisterSchema);
+  await requireHuman(req);
   const email = input.email.toLowerCase();
 
   try {

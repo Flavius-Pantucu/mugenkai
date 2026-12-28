@@ -6,7 +6,7 @@ import { db } from "@/server/db";
 import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
 import { resetPasswordEmail } from "@/server/reset-email";
-import { clientIp, json, rateLimit, readJson, route } from "@/server/http";
+import { clientIp, json, rateLimit, readJson, requireHuman, route } from "@/server/http";
 
 const TTL_MINUTES = 60;
 
@@ -14,6 +14,7 @@ export const POST = route(async (req: Request) => {
   const input = await readJson(req, ForgotPasswordSchema);
   const email = input.email.toLowerCase();
   await rateLimit(`forgot:${clientIp(req)}`, 5, 15 * 60_000);
+  await requireHuman(req);
   await rateLimit(`forgot:${email}`, 3, 15 * 60_000);
 
   const user = await db().user.findUnique({ where: { email } });

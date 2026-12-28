@@ -13,7 +13,8 @@ export default function PrivacyPage() {
           and comments you choose to post.
         </p>
         <p className="text-zinc-400">
-          Session tokens are stored in HttpOnly cookies and hashed in our database. We do not sell personal data or share it with third-party advertisers.
+          Session tokens are stored in HttpOnly cookies and hashed in our database. We do not sell personal data or share it with third-party advertisers. Traffic to this site passes through Cloudflare, which also checks the
+          sign-up and password-reset forms for bots (Turnstile).
         </p>
         <h2 className="pt-2 text-lg font-semibold text-white">Analytics</h2>
         <p>

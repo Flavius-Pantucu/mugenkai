@@ -11,12 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { useTurnstile } from "@/components/Turnstile";
 import { useAuth } from "@/context/AuthContext";
 import { RegisterSchema, type RegisterInput } from "@/data/schema";
 
 export function RegisterPage({ backdrop }: { backdrop: string }) {
   const { register, isLoading } = useAuth();
   const router = useRouter();
+  const turnstile = useTurnstile();
   const form = useForm<RegisterInput>({
     resolver: zodResolver(RegisterSchema),
     defaultValues: { username: "", email: "", password: "", confirmPassword: "", acceptTerms: false },
@@ -24,10 +26,11 @@ export function RegisterPage({ backdrop }: { backdrop: string }) {
 
   const onSubmit = async (values: RegisterInput) => {
     try {
-      await register(values);
+      await register(values, turnstile.headers);
       toast.success(`Welcome to Mugenkai, ${values.username}`);
       router.push("/");
     } catch (err) {
+      turnstile.reset(); // a token works once
       form.setError("root", { message: err instanceof Error ? err.message : "Registration failed" });
     }
   };
@@ -129,7 +132,9 @@ export function RegisterPage({ backdrop }: { backdrop: string }) {
             )}
           />
 
-          <Button type="submit" size="lg" className="w-full font-semibold" disabled={isLoading}>
+          {turnstile.widget}
+
+          <Button type="submit" size="lg" className="w-full font-semibold" disabled={isLoading || !turnstile.ready}>
             {isLoading && <Loader2 className="animate-spin" />}
             {isLoading ? "Creating account…" : "Create account"}
           </Button>

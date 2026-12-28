@@ -14,6 +14,8 @@ const EnvSchema = z.object({
     .default("")
     .transform((s) => s.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)),
   RESEND_API_KEY: optional,
+  /** Cloudflare Turnstile, the bot check on sign-up and password reset. Unset: no check. */
+  TURNSTILE_SECRET_KEY: optional,
   EMAIL_FROM: z.string().default("Mugenkai <onboarding@resend.dev>"),
   /** Public origin for links in emails, e.g. https://mugenkai.app. Falls back to the request's origin. */
   APP_URL: z.preprocess((v) => (v === "" ? undefined : v), z.url().optional()),

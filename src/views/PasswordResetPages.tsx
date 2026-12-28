@@ -11,6 +11,7 @@ import { AuthShell, PasswordInput } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { useTurnstile } from "@/components/Turnstile";
 import { api } from "@/lib/api";
 import { ForgotPasswordSchema, ResetPasswordSchema, type ForgotPasswordInput, type ResetPasswordInput } from "@/data/schema";
 
@@ -30,14 +31,16 @@ function RootError({ message }: { message?: string }) {
 }
 
 export function ForgotPasswordPage({ backdrop }: { backdrop: string }) {
+  const turnstile = useTurnstile();
   const [sentTo, setSentTo] = useState<string | null>(null);
   const form = useForm<ForgotPasswordInput>({ resolver: zodResolver(ForgotPasswordSchema), defaultValues: { email: "" } });
 
   const onSubmit = async (values: ForgotPasswordInput) => {
     try {
-      await api("/api/auth/forgot-password", { body: values });
+      await api("/api/auth/forgot-password", { body: values, headers: turnstile.headers });
       setSentTo(values.email);
     } catch (err) {
+      turnstile.reset(); // a token works once
       form.setError("root", { message: err instanceof Error ? err.message : "Something went wrong" });
     }
   };
@@ -65,7 +68,8 @@ export function ForgotPasswordPage({ backdrop }: { backdrop: string }) {
                 </FormItem>
               )}
             />
-            <Button type="submit" size="lg" className="w-full font-semibold" disabled={form.formState.isSubmitting}>
+            {turnstile.widget}
+            <Button type="submit" size="lg" className="w-full font-semibold" disabled={form.formState.isSubmitting || !turnstile.ready}>
               {form.formState.isSubmitting && <Loader2 className="animate-spin" />}
               Send reset link
             </Button>

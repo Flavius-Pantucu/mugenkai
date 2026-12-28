@@ -13,7 +13,7 @@ interface AuthContextType {
   /** True once /api/auth/me answered; false = demo mode (no database configured). */
   backend: boolean;
   login: (input: LoginInput) => Promise<void>;
-  register: (input: RegisterInput) => Promise<void>;
+  register: (input: RegisterInput, headers?: Record<string, string>) => Promise<void>;
   /** everywhere = true also signs out every other device on the account. */
   logout: (everywhere?: boolean) => Promise<void>;
   updateProfile: (input: ProfileSettingsInput) => Promise<void>;
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signIn = useCallback(
-    async (path: string, body: unknown, demo: () => UserProfile) => {
+    async (path: string, body: unknown, demo: () => UserProfile, headers?: Record<string, string>) => {
       setLoading(true);
       try {
         if (!(await loadMe()).backend) {
@@ -75,7 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(demo());
           return;
         }
-        const { user: u } = await api<{ user: UserProfile }>(path, { body });
+        const { user: u } = await api<{ user: UserProfile }>(path, { body, headers });
         setUser(u);
         adoptAccount();
       } finally {
@@ -91,9 +91,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    (input: RegisterInput) => {
+    (input: RegisterInput, headers?: Record<string, string>) => {
       const valid = RegisterSchema.parse(input);
-      return signIn("/api/auth/register", valid, () => ({ ...DEMO_USER, username: valid.username, email: valid.email }));
+      return signIn("/api/auth/register", valid, () => ({ ...DEMO_USER, username: valid.username, email: valid.email }), headers);
     },
     [signIn],
   );
